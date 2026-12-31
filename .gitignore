@@ -1,0 +1,25 @@
+# Dependencies and build results
+node_modules/
+dist/
+coverage/
+.vite/
+*.log
+
+# Local references, intermediates and renders
+work/
+outputs/
+*.mp4
+*.mov
+*.zip
+*.tar.gz
+
+# Local credentials and editor files
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+.DS_Store
+.idea/
+.vscode/

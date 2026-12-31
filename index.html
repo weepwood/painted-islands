@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#050916" />
+    <meta
+      name="description"
+      content="浮光画屿是一座交互式粒子画廊。360° 环绕梵高的《星月夜》，看油画笔触在四幅名作之间解体、流动与重组。"
+    />
+    <title>Painted Islands · 浮光画屿</title>
+    <link rel="icon" href="./moon.svg" />
+  </head>
+  <body>
+    <main aria-label="Painted Islands 粒子画廊">
+      <div id="stage" aria-label="拖动旋转，滚轮或双指缩放，双击复位" role="img"></div>
+      <header>
+        <div class="brand"><img src="./moon.svg" alt="" />Painted Islands</div>
+        <div class="tools">
+          <button
+            id="orbit"
+            hidden
+            title="自动环绕 (O) · 拖动自由旋转"
+            aria-pressed="false"
+            aria-label="自动环绕"
+          >
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M8.5 7C4.4 7.7 2 9.55 2 12s4.45 5.25 10 5.25S22 15 22 12s-4.45-5.25-10-5.25M5 14.5 8.5 17 5 20"
+              />
+              <path d="M12 3.5v7M12 14v6.5" />
+            </svg>
+            <span id="angle">360°</span>
+          </button>
+          <button id="import" aria-label="导入画作" title="导入画作">
+            <svg viewBox="0 0 24 24"><path d="M12 16V3M7 8l5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5" /></svg>
+          </button>
+          <button id="audio" aria-label="打开声音" aria-pressed="false" title="打开声音">
+            <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+          </button>
+          <button id="full" aria-label="切换全屏" title="全屏">
+            <svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5M3 15v5h5M16 20h5v-5" /></svg>
+          </button>
+          <span class="divider"></span>
+          <button id="all" aria-label="全部画作" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24">
+              <rect x="3" y="3" width="7" height="7" rx="1" />
+              <rect x="14" y="3" width="7" height="7" rx="1" />
+              <rect x="3" y="14" width="7" height="7" rx="1" />
+              <rect x="14" y="14" width="7" height="7" rx="1" /></svg
+            >全部画作
+          </button>
+        </div>
+      </header>
+      <section class="meta" aria-live="polite">
+        <div class="index">
+          <span id="number">01</span><span class="rule"></span><span id="total">04</span>
+        </div>
+        <h1 id="title">The Starry Night</h1>
+        <p id="credit"></p>
+      </section>
+      <section class="modes" aria-label="粒子视图">
+        <button id="island" aria-pressed="true" title="浮岛视图 (V)">
+          <svg viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5" /></svg>浮岛
+        </button>
+        <button id="painting" aria-pressed="false" title="原画粒子视图 (V)">
+          <svg viewBox="0 0 24 24">
+            <rect x="2" y="4" width="20" height="16" rx="2.4" />
+            <circle cx="8" cy="9.5" r="1.5" />
+            <path d="m3 18 5-4 3 2 5-6 6 7" /></svg
+          >原画
+        </button>
+      </section>
+      <nav aria-label="作品导航">
+        <button id="home" hidden title="镜头复位 (R)" aria-label="镜头复位">
+          <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6" /></svg>
+        </button>
+        <button id="prev" title="上一幅 (←)" aria-label="上一幅作品">
+          <svg viewBox="0 0 28 28"><path d="M25 14H3m7-7-7 7 7 7" /></svg>
+        </button>
+        <button id="play" title="自动播放 (空格)" aria-label="自动播放" aria-pressed="false">
+          <svg viewBox="0 0 56 56" class="ring"><circle cx="28" cy="28" r="27" pathLength="1" /></svg>
+          <svg class="player" viewBox="0 0 24 24">
+            <path class="tri" d="M7 4 20 12 7 20Z" />
+            <path class="bars" d="M7 5h3v14H7zM14 5h3v14h-3z" />
+          </svg>
+        </button>
+        <button id="next" title="下一幅 (→)" aria-label="下一幅作品">
+          <svg viewBox="0 0 28 28"><path d="M3 14h22m-7-7 7 7-7 7" /></svg>
+        </button>
+      </nav>
+      <input
+        id="seek"
+        type="range"
+        hidden
+        min="0"
+        max="1000"
+        step="1"
+        value="0"
+        aria-label="转场进度"
+        title="拖动查看解体与重组，按空格继续"
+      />
+      <div id="status" role="status">正在铺开笔触…</div>
+      <input type="file" accept="image/png,image/jpeg,image/webp" id="input" hidden />
+      <dialog id="gallery" aria-label="全部画作">
+        <div class="drawer">
+          <div class="top">
+            <h2>全部画作</h2>
+            <button id="close" aria-label="关闭画廊">
+              <svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></svg>
+            </button>
+          </div>
+          <div id="list"></div>
+          <button id="add"><span>＋</span> 导入本地画作</button>
+        </div>
+      </dialog>
+    </main>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

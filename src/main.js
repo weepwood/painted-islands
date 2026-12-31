@@ -1,0 +1,420 @@
+import { asset } from './assets.js'
+import './style.css'
+import { Stage } from './stage.js'
+import { orbitPeriod } from './starry/model.js'
+import { Sound } from './audio.js'
+import { works, clamp } from './paint.js'
+
+const byId = (id) => document.getElementById(id)
+const stageElement = byId('stage'),
+  dialog = byId('gallery'),
+  message = byId('status')
+const two = (n) => String(n).padStart(2, '0')
+const reduced = matchMedia('(prefers-reduced-motion:reduce)').matches
+const sleepFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+const sound = new Sound()
+const seek = byId('seek')
+const orbit = byId('orbit')
+const dwell = 11
+let stage,
+  index = 0,
+  flat = false,
+  busy = true,
+  transition,
+  playing = false,
+  paused = false
+let elapsed = 0,
+  pulse = 0,
+  rest = 0,
+  lastTime = 0,
+  noticeTimer,
+  queued = null
+
+function notice(text, duration = 0) {
+  clearTimeout(noticeTimer)
+  message.textContent = text
+  message.hidden = !text
+  if (duration) noticeTimer = setTimeout(() => notice(''), duration)
+}
+function label(i, plane, animate = true) {
+  const work = works[i]
+  byId('number').textContent = two(i + 1)
+  byId('total').textContent = two(works.length)
+  const meta = document.querySelector('.meta')
+  meta.style.setProperty('--position', ((i + 1) / works.length) * 100 + '%')
+  meta.classList.toggle('long', work.title.length > 18)
+  byId('title').textContent = work.title
+  const credit = byId('credit')
+  credit.replaceChildren()
+  for (const text of [work.zh, work.artist, work.year].filter(Boolean)) {
+    if (credit.childElementCount === 0) {
+      const primary = document.createElement('span')
+      primary.textContent = text
+      credit.append(primary)
+    } else {
+      const sep = document.createElement('b')
+      sep.textContent = '·'
+      credit.append(sep, document.createTextNode(text))
+    }
+  }
+  if (animate && !reduced)
+    meta.animate(
+      [
+        { opacity: 0, transform: 'translateY(10px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 610, easing: 'cubic-bezier(.18,.72,.25,1)' },
+    )
+  byId('painting').setAttribute('aria-pressed', plane)
+  byId('island').setAttribute('aria-pressed', !plane)
+  stageElement.setAttribute(
+    'aria-label',
+    work.zh + (plane ? '，原画粒子' : '，粒子浮岛') + '。拖动旋转，滚轮放大后拖动平移，双击复位',
+  )
+}
+function playState() {
+  const active = !paused && (playing || !!transition)
+  byId('play').setAttribute('aria-pressed', active)
+  byId('play').setAttribute('aria-label', active ? '暂停动画' : paused ? '继续动画' : '自动播放')
+  byId('play').title = byId('play').getAttribute('aria-label') + ' (空格)'
+}
+function toggleOrbit() {
+  if (!stage.canOrbit) return
+  stage.turning = !stage.turning
+  if (stage.turning) {
+    playing = false
+    paused = false
+    playState()
+  }
+}
+function orbitState(dt, halted) {
+  orbit.hidden = !stage.canOrbit
+  if (orbit.hidden) return
+  if (!halted && stage.turning) stage.aim.x += (dt * 2 * Math.PI) / orbitPeriod
+  const label = stage.turning ? '暂停环绕' : '自动环绕'
+  if (orbit.getAttribute('aria-label') !== label) {
+    orbit.setAttribute('aria-pressed', stage.turning)
+    orbit.setAttribute('aria-label', label)
+    orbit.title = label + ' (O) · 拖动自由旋转'
+  }
+  const degrees = ((Math.round((stage.angle.x * 180) / Math.PI) % 360) + 360) % 360
+  const text = degrees || stage.turning ? degrees + '°' : '360°'
+  if (byId('angle').textContent !== text) byId('angle').textContent = text
+}
+function togglePlay() {
+  stage.turning = false
+  if (transition || paused) paused = !paused
+  else if (playing) {
+    playing = false
+    paused = true
+  } else {
+    playing = true
+    rest = dwell - 3
+  }
+  if (!transition && !paused) playing = true
+  playState()
+}
+
+async function change(i, plane = flat) {
+  if (!stage?.current) return
+  if (busy) {
+    queued = { i, plane }
+    return
+  }
+  if (transition) {
+    if (transition.i === i && transition.flat === plane) {
+      paused = false
+      playState()
+      return
+    }
+    finish()
+  }
+  if (index === i && flat === plane) {
+    stage.reset()
+    return
+  }
+  busy = true
+  paused = false
+  try {
+    const next = await stage.prepare(works[i], plane)
+    const family = plane !== flat || plane ? 2 : works[i].night ? 1 : 0
+    transition = {
+      i,
+      flat: plane,
+      family,
+      progress: 0,
+      duration: reduced ? 0.65 : [7.35, 3.9, 1.85][family],
+      labelled: false,
+    }
+    stage.transition(next, family)
+    seek.hidden = false
+    seek.value = 0
+    byId('painting').setAttribute('aria-pressed', plane)
+    byId('island').setAttribute('aria-pressed', !plane)
+    playState()
+    rest = 0
+  } catch (error) {
+    console.error(error)
+    notice('这幅画加载失败，请重试', 3200)
+    playing = false
+    playState()
+  } finally {
+    busy = false
+    if (queued) {
+      const pending = queued
+      queued = null
+      change(pending.i, pending.plane)
+    }
+  }
+}
+function finish() {
+  const finished = transition
+  stage.setCurrent(stage.arriving)
+  index = finished.i
+  flat = finished.flat
+  if (!finished.labelled) label(index, flat, false)
+  transition = null
+  seek.hidden = true
+  rest = 0
+  playState()
+}
+function move(direction) {
+  const current = queued?.i ?? transition?.i ?? index
+  change((current + direction + works.length) % works.length, queued?.plane ?? transition?.flat ?? flat)
+}
+function setProgress(t, manual = false) {
+  const tr = transition
+  if (!tr) return
+  tr.progress = clamp(t, 0, 1)
+  const showNext = tr.progress >= (tr.family === 0 ? 0.49 : 0.5)
+  if (showNext !== tr.labelled) {
+    label(showNext ? tr.i : index, showNext ? tr.flat : flat, !manual && tr.i !== index)
+    tr.labelled = showNext
+    byId('painting').setAttribute('aria-pressed', tr.flat)
+    byId('island').setAttribute('aria-pressed', !tr.flat)
+  }
+  const phase = tr.progress * Math.PI
+  pulse = Math.sin(phase) * (tr.family === 0 ? 0.65 + 0.35 * Math.sin(4 * phase) : 1)
+  if (!manual) seek.value = Math.round(tr.progress * 1000)
+  seek.style.setProperty('--played', tr.progress * 100 + '%')
+  seek.setAttribute('aria-valuetext', Math.round(tr.progress * 100) + '%')
+  stage.dirty = true
+  if (tr.progress >= 1 && !manual) finish()
+}
+function render(now) {
+  const dt = lastTime ? clamp((now - lastTime) * 0.001, 0, 0.1) : 0
+  lastTime = now
+  const halted = paused || dialog.open || document.hidden
+  orbitState(dt, halted)
+  if (!halted) {
+    elapsed += dt
+    pulse = 0
+    if (transition) {
+      setProgress(transition.progress + dt / transition.duration)
+    } else if (playing && !busy) {
+      rest += dt
+      if (rest >= dwell) move(1)
+    }
+  }
+  const progress = transition?.progress || 0
+  sound.update(pulse, halted)
+  if (dialog.open || document.hidden) {
+    requestAnimationFrame(render)
+    return
+  }
+  byId('play').style.setProperty('--progress', 1 - (transition ? progress : playing ? rest / dwell : 0))
+  byId('home').hidden = stage.targetZoom === 1 && stage.aim.lengthSq() < 0.001
+  stageElement.classList.toggle('detail', stage.targetZoom > 1.12)
+  if ((!paused && !reduced) || stage.dirty || !stage.cameraSettled)
+    stage.draw(reduced ? 0 : elapsed, dt, progress, pulse)
+  requestAnimationFrame(render)
+}
+
+function browse() {
+  const list = byId('list')
+  list.replaceChildren()
+  works.forEach((work, i) => {
+    const button = document.createElement('button')
+    button.setAttribute('aria-current', i === (transition?.i ?? index))
+    const preview = document.createElement('div')
+    preview.className = 'preview'
+    const image = new Image()
+    image.alt = ''
+    image.src = work.url || asset('artworks/' + work.file + '.jpg')
+    if (work.id === 'garden') preview.style.setProperty('--crop', 1.25)
+    preview.append(image)
+    const title = document.createElement('strong'),
+      caption = document.createElement('small')
+    title.textContent = work.url ? work.title : work.zh
+    caption.textContent = work.url ? '本地导入' : work.artist + ' · ' + work.year
+    button.append(preview, title, caption)
+    button.onclick = () => {
+      dialog.close()
+      change(i, transition?.flat ?? flat)
+    }
+    list.append(button)
+  })
+  dialog.showModal()
+}
+
+async function importFile(file) {
+  if (!file) return
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    notice('请选择 JPG、PNG 或 WebP 图片', 2600)
+    return
+  }
+  const url = URL.createObjectURL(file)
+  const custom = {
+    id: 'local-' + works.length,
+    title: file.name.replace(/\.[^.]+$/, '').slice(0, 48),
+    zh: '本地画作',
+    url,
+  }
+  notice('正在采样画作…')
+  try {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    works.push(custom)
+    label(transition?.i ?? index, transition?.flat ?? flat, false)
+    notice('')
+    change(works.length - 1, false)
+  } catch {
+    URL.revokeObjectURL(url)
+    notice('这张图片无法解码，请更换文件', 3000)
+  }
+}
+
+function bind() {
+  orbit.onclick = toggleOrbit
+  seek.oninput = () => {
+    if (!transition) return
+    paused = true
+    setProgress(seek.valueAsNumber / 1000, true)
+    playState()
+  }
+  seek.onpointerup = () => seek.blur()
+  byId('next').onclick = () => move(1)
+  byId('prev').onclick = () => move(-1)
+  byId('play').onclick = togglePlay
+  byId('island').onclick = () => change(transition?.i ?? index, false)
+  byId('painting').onclick = () => change(transition?.i ?? index, true)
+  byId('home').onclick = () => stage.reset()
+  byId('all').onclick = browse
+  byId('close').onclick = () => dialog.close()
+  dialog.onclick = (e) => {
+    if (e.target === dialog) dialog.close()
+  }
+  byId('import').onclick = () => byId('input').click()
+  byId('add').onclick = () => {
+    dialog.close()
+    byId('input').click()
+  }
+  byId('input').onchange = (e) => {
+    const file = e.target.files[0]
+    e.target.value = ''
+    importFile(file)
+  }
+  byId('audio').onclick = () => {
+    try {
+      const on = sound.toggle()
+      byId('audio').setAttribute('aria-pressed', on)
+      byId('audio').title = on ? '关闭声音' : '打开声音'
+      byId('audio').setAttribute('aria-label', byId('audio').title)
+    } catch {
+      notice('此浏览器无法启用声音', 2300)
+    }
+  }
+  byId('full').hidden = !document.fullscreenEnabled
+  byId('full').onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await document.documentElement.requestFullscreen()
+    } catch {
+      notice('当前页面无法进入全屏', 2200)
+    }
+  }
+  window.onkeydown = (e) => {
+    if (dialog.open || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+    if (e.target === seek && e.key.startsWith('Arrow')) return
+    if (e.key.toLowerCase() === 'o') toggleOrbit()
+    if (e.key.toLowerCase() === 'a') stage.turn(-Math.PI / (e.shiftKey ? 2 : 12))
+    if (e.key.toLowerCase() === 'd') stage.turn(Math.PI / (e.shiftKey ? 2 : 12))
+    if (e.key === 'ArrowRight') move(1)
+    if (e.key === 'ArrowLeft') move(-1)
+    if (e.key === ' ') {
+      e.preventDefault()
+      togglePlay()
+    }
+    if (e.key.toLowerCase() === 'v') change(transition?.i ?? index, !(transition?.flat ?? flat))
+    if (e.key.toLowerCase() === 'r' || e.key === 'Escape') stage.reset()
+    if (e.key.toLowerCase() === 'g') browse()
+  }
+  window.addEventListener('resize', () => stage.resize())
+  document.addEventListener('fullscreenchange', () => {
+    const note = document.fullscreenElement ? '退出全屏' : '进入全屏'
+    byId('full').title = note
+    byId('full').setAttribute('aria-label', note)
+  })
+  document.addEventListener('visibilitychange', () => {
+    lastTime = performance.now()
+    if (document.hidden) sound.update(0, true)
+  })
+  stageElement.ondblclick = () => stage.reset()
+  stageElement.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault()
+      stage.zoomAt(Math.exp(-e.deltaY * 0.0014), e.clientX, e.clientY)
+    },
+    { passive: false },
+  )
+  const fingers = new Map()
+  function distance() {
+    const [a, b] = fingers.values()
+    return Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))
+  }
+  stageElement.onpointerdown = (e) => {
+    fingers.set(e.pointerId, e)
+    stageElement.setPointerCapture(e.pointerId)
+  }
+  stageElement.onpointermove = (e) => {
+    const last = fingers.get(e.pointerId)
+    if (!last) return
+    const before = fingers.size === 2 ? distance() : 0
+    fingers.set(e.pointerId, e)
+    if (before) {
+      const [a, b] = fingers.values()
+      stage.zoomAt(distance() / before, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2)
+    } else stage.drag(e.clientX - last.clientX, e.clientY - last.clientY, e.shiftKey)
+  }
+  stageElement.onlostpointercapture =
+    stageElement.onpointercancel =
+    stageElement.onpointerup =
+      (e) => fingers.delete(e.pointerId)
+  stage.canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault()
+    notice('正在恢复图形上下文…')
+  })
+  stage.canvas.addEventListener('webglcontextrestored', () => {
+    stage.dirty = true
+    notice('')
+  })
+}
+async function boot() {
+  label(index, flat, false)
+  await sleepFrame()
+  try {
+    stage = new Stage(stageElement)
+    stage.setCurrent(await stage.prepare(works[0], false))
+    stage.draw(0, 0, 0, 0)
+    notice('')
+    busy = false
+    bind()
+    requestAnimationFrame(render)
+  } catch (error) {
+    console.error(error)
+    notice(stage ? '画作资源加载失败，请刷新重试' : '无法启动 WebGL 2，请检查浏览器硬件加速设置')
+  }
+}
+boot()
