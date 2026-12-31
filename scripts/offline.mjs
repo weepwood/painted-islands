@@ -14,6 +14,9 @@ const result = await build({
       name: 'embed-paintings',
       enforce: 'pre',
       load(id) {
+        if (id === resolve('src/create-worker.js')) {
+          return "export { default as createWorker } from './generate.worker.js?worker&inline'"
+        }
         if (id === resolve('src/assets.js')) {
           return 'const images=' + JSON.stringify(catalogue) + '; export const asset = name=>images[name];'
         }

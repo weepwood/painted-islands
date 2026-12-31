@@ -258,7 +258,8 @@ export class Stage {
     this.dirty = true
   }
   async prepare(work, flat, options = {}) {
-    const { profile, onLoad } = options
+    const { profile, onLoad, signal } = options
+    signal?.throwIfAborted()
     const key = work.id + '-' + flat
     if (this.cache.has(key)) {
       const scene = this.cache.get(key)
@@ -269,7 +270,8 @@ export class Stage {
     // Release an inactive island before allocating a third set of buffers.
     this.releaseUnused(1)
     const result = await sample(work, flat, this.samples, options)
-    profile?.mark('geometryMs')
+    signal?.throwIfAborted()
+    profile?.mark('assembleMs')
     const group = new THREE.Group()
     group.name = work.title
     const extensions = []

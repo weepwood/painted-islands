@@ -412,6 +412,15 @@ nav svg {
   transform: rotate(45deg);
   background: var(--accent);
 }
+@media (prefers-reduced-motion: no-preference) {
+  #waiting::before {
+    animation: waiting-pulse 0.8s ease-in-out infinite alternate;
+  }
+}
+@keyframes waiting-pulse {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
 #recovery {
   display: flex;
   justify-content: center;

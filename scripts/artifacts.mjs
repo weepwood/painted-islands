@@ -23,6 +23,7 @@ export function validateOffline(html) {
     throw new SyntaxError('离线脚本语法无效 ' + error.message)
   }
   if (/\b(?:import|fetch)\s*\(\s*['"`](?!data:|blob:)/i.test(code) ||
+      /\bnew\s+Worker\s*\(\s*(?:new\s+URL\s*\(\s*)?['"`](?!data:|blob:)/i.test(code) ||
       /\.(?:src|href)\s*=\s*['"`](?:\.\.?\/|\/|https?:)/i.test(code))
     throw Error('离线脚本仍有外部请求')
   // Inspect only markup and CSS. The notices include plain-text URLs and the

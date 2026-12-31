@@ -16,7 +16,11 @@ for (const file of images) {
 // Model the initial page with no open dialogs. View sheets are lazy CSS
 // backgrounds and the independent fallback copies load only on failures.
 const entry = readFileSync('dist/index.html', 'utf8')
-const first = new Set(['index.html', ...firstPainting])
+// The initializer constructs this module worker after decoding the first
+// painting. Its shared imports are already preloaded by the page.
+const worker = scripts.find(file => posix.basename(file).startsWith('generate.worker-'))
+if (!worker) throw Error('dist 缺少建景 Worker')
+const first = new Set(['index.html', worker, ...firstPainting])
 for (const [, file] of entry.matchAll(/\b(?:src|href)=["']\.\/([^"']+)["']/gi)) first.add(file)
 for (const file of files.filter(name => /\.(?:woff2|jpg)$/.test(name) && name.startsWith('assets/'))) {
   if (!html.includes(readFileSync('dist/' + file, 'base64'))) throw Error('离线字体或视角图缺失 ' + file)

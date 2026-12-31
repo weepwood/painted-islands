@@ -18,6 +18,17 @@ function coordinates(aspect, depth) {
   const half = max(302, height * 0.56)
   const s = max(0.14, height * (1 - horizon) / (2 * half)), c = sqrt(1 - s * s)
   const floorY = (height * (0.5 - horizon) - half * s) / c
+  return frameImport({
+    width, height, half, s, c, floorY, horizon, high: floorY,
+    pitch: Math.asin(s),
+    focus: [(focus[0] - 0.5) * width, (0.5 - focus[1]) * height],
+  })
+}
+
+// The generated bounds (including the observed peak) are plain data. Reuse
+// these exact projection functions after structured cloning across threads.
+export function frameImport(world) {
+  const { width, half, floorY } = world
   const rx = max(296, width * 0.555), rz = half * 1.11
   const rim = a => 1 / ((cos(a) / rx) ** 8 + (sin(a) / rz) ** 8) ** 0.125
   const reach = max(hypot(rx, rz) * 0.94, hypot(width / 2, half + 66))
@@ -25,15 +36,12 @@ function coordinates(aspect, depth) {
   // Also fit the portion of the dome retained by the overview shader.
   const top = t => max(377, world.high * sqrt(1 - t * t) + reach * t + 18)
   const bottom = t => min(-178, (floorY - 105) * sqrt(1 - t * t) - reach * t - 18)
-  const world = {
-    width, height, half, s, c, floorY, rim, horizon, high: floorY,
-    pitch: Math.asin(s),
-    focus: [(focus[0] - 0.5) * width, (0.5 - focus[1]) * height],
+  return Object.assign(world, {
+    rim,
     span: 2 * max(465, reach + 22),
     rise: t => top(t) - bottom(t),
     centre: t => (top(t) + bottom(t)) / 2,
-  }
-  return world
+  })
 }
 
 // The two donor maps never borrow a foreground outline. Break up long

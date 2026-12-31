@@ -28,6 +28,8 @@ test('portable HTML rejects relative, external and module references before publ
   assert.throws(() => validateOffline('<script type="module" src="./index.js"></script>'), /经典脚本/)
   assert.throws(() => validateOffline('<script>import("./chunk.js")</script>'), /外部请求/)
   assert.throws(() => validateOffline('<script>image.src="./art.jpg"</script>'), /外部请求/)
+  assert.throws(() => validateOffline('<script>new Worker("./worker.js")</script>'), /外部请求/)
+  assert.throws(() => validateOffline('<script>new Worker(new URL("worker.js", base))</script>'), /外部请求/)
   assert.throws(() => validateOffline('<script>let = </script>'), SyntaxError)
 })
 

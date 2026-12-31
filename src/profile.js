@@ -10,6 +10,13 @@ export function sceneProfile(work, flat, samples) {
       values[name] = now - last
       last = now
     },
+    generated(pipeline, { directionsMs, geometryMs }) {
+      const now = performance.now()
+      const dispatchMs = Math.max(0, now - last - directionsMs - geometryMs)
+      const sampleMs = values.readMs + directionsMs
+      Object.assign(values, { pipeline, directionsMs, geometryMs, dispatchMs, sampleMs })
+      last = now
+    },
     prepared(scene, cached) {
       values.cached = cached
       values.count = scene.count

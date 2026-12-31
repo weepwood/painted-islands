@@ -219,6 +219,11 @@ test('Starry Night builds from the painting, pigments and labels without the arc
     },
     profile: {
       mark: phase => phases.push(phase),
+      generated(pipeline, timing) {
+        assert.equal(pipeline, 'main')
+        assert.ok(timing.directionsMs >= 0 && timing.geometryMs > 0)
+        phases.push('generated')
+      },
       prepared: (result, cached) => {
         assert.equal(cached, false)
         assert.equal(result.work, work)
@@ -227,7 +232,7 @@ test('Starry Night builds from the painting, pigments and labels without the arc
     },
   })
   assert.deepEqual(phases, [
-    'loading', 'decodeMs', 'paint', 'yieldMs', 'sampleMs', 'geometryMs', 'materialsMs', 'prepared',
+    'loading', 'decodeMs', 'paint', 'yieldMs', 'readMs', 'generated', 'assembleMs', 'materialsMs', 'prepared',
   ])
   assert.equal(loads(), 3)
   assert.ok(scene.orbital && scene.count > 0)

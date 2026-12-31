@@ -2,6 +2,23 @@ import { asset } from './assets.js'
 
 export class ArtworkError extends Error {}
 
+// Image.decode() itself can't be aborted. Stop waiting immediately and keep
+// a rejection handler on the original task in case it fails after a switch.
+export async function abortable(task, signal) {
+  if (!signal) return task
+  let cancel
+  const aborted = new Promise((_, reject) => {
+    cancel = () => reject(signal.reason)
+    if (signal.aborted) cancel()
+    else signal.addEventListener('abort', cancel, { once: true })
+  })
+  try {
+    return await Promise.race([task, aborted])
+  } finally {
+    signal.removeEventListener('abort', cancel)
+  }
+}
+
 // Only bypass the browser's image cache on an explicit retry. Blob and
 // embedded data URLs must stay byte-for-byte identical in the portable build.
 export async function decodeImage(url, label, retry) {

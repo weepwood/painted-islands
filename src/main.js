@@ -1,7 +1,7 @@
 import { advance, durations, pulseAt, redirect, reducedDuration, transitionFor } from './motion/timeline.js'
 import { galleryBytes, localArtwork } from './import/local.js'
 import { localPreview } from './import/preview.js'
-import { artworkImage, ArtworkError, allowHintPaint, loadingHint, staticPainting } from './loading.js'
+import { abortable, artworkImage, ArtworkError, allowHintPaint, loadingHint, staticPainting } from './loading.js'
 import { sceneProfile } from './profile.js'
 import './style.css'
 import { Stage } from './stage.js'
@@ -263,7 +263,7 @@ function drawFirst(profile, dt = 0, progress = 0) {
   else draw()
 }
 
-async function prepareParticles(target, retry) {
+async function prepareParticles(target, retry, signal) {
   const { i, flat } = target
   const work = works[i]
   const title = work.url ? work.title : work.zh
@@ -275,14 +275,11 @@ async function prepareParticles(target, retry) {
   }
   const profile = profiling ? sceneProfile(work, flat, engine.samples) : null
   const scene = await engine.prepare(work, flat, {
-    retry, profile,
+    retry, profile, signal,
     onLoad: () => hint.show(title, '读取画作'),
     async beforeSample() {
-      if (!queued) {
-        hint.show(title, flat ? '铺开笔触' : '塑造浮岛')
-        await allowHintPaint()
-      }
-      if (queued) throw new Error('已改选画作')
+      hint.show(title, flat ? '铺开笔触' : '塑造浮岛')
+      await allowHintPaint()
     },
   })
   if (queued) return
@@ -298,8 +295,11 @@ async function prepareParticles(target, retry) {
 async function change(i, plane = flat, options = {}) {
   if (viewpoints.open) viewpoints.close()
   if (busy) {
-    queued = loading.i === i && loading.flat === plane ? null : { i, flat: plane, options }
-    if (queued) hint.show(works[i].url ? works[i].title : works[i].zh, '准备画作')
+    // Returning to an already cancelled target needs a fresh job too.
+    if (loading.i === i && loading.flat === plane && !loading.controller.signal.aborted) return
+    queued = { i, flat: plane, options }
+    loading.controller.abort()
+    hint.show(works[i].url ? works[i].title : works[i].zh, '准备画作')
     return
   }
   if (transition) {
@@ -320,7 +320,8 @@ async function change(i, plane = flat, options = {}) {
     return
   }
   busy = true
-  loading = target
+  const controller = new AbortController()
+  loading = { ...target, controller }
   paused = false
   notice('')
   showControls()
@@ -328,7 +329,7 @@ async function change(i, plane = flat, options = {}) {
   try {
     if (!staticOnly) {
       try {
-        await prepareParticles(target, retry)
+        await prepareParticles(target, retry, controller.signal)
         return
       } catch (error) {
         if (queued) return
@@ -343,7 +344,7 @@ async function change(i, plane = flat, options = {}) {
     }
     const work = works[i]
     hint.show(work.url ? work.title : work.zh, '展开原画')
-    const image = await staticPainting(work)
+    const image = await abortable(staticPainting(work), controller.signal)
     if (!queued) {
       selectCurrent(target, image)
       if (!staticOnly) notice('重试未成功，已切换到静态原画', 3200)
