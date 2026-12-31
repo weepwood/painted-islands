@@ -15,8 +15,8 @@ export function heavens(scene) {
       [r * sin(theta), y, -r * cos(theta)],
       rgb,
       [u * cos(theta), v, u * sin(theta)],
-      (5.1 + rand() * 2.2) * detail * scale,
-      3.69 * detail * scale,
+      (6.3 + rand() * 3.2) * detail * scale,
+      3.32 * detail * scale,
     )
   }
   // The front arc follows the original arrangement of stars and swirls.
@@ -52,6 +52,16 @@ export function heavens(scene) {
         layer = 2
       }
       if (layer !== 1 && layer !== 2 && layer !== 10) continue
+      // Blend the crescent from the canvas with the warm video halo.
+      const lunar = Math.hypot((sx-646)/56,(sy-263)/61)
+      if(lunar<1.09){
+        const k=source.originalIndex(922+1.38*(sx-646),141+1.38*(sy-263))
+        const moon=source.original(k)
+        const fraction=.91*clamp01(4.5*(1.09-lunar))
+        rgb=mix(rgb,[moon[0]*1.14,moon[1]*1.07,moon[2]*.98],fraction)
+        angle=source.originalAngle[k]
+      }
+      if(sy>197 && sy<224 && sx>197 && sx<234 && rgb[0]>67 && rgb[2]<rgb[0]*1.48)continue
       const r =
         radius + 5 * sin(theta * 13 + 0.034 * sy) + 1.8 * cos(theta * 17 + 0.078 * sy) + (rand() - 0.5) * 3
       dust(layer === 10 ? 10 : 2, theta, 429 - sy, angle, rgb, r)

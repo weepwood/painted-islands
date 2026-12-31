@@ -61,6 +61,8 @@ export const layers = [
   '星光',
   '灯束',
   '画布',
+  '星云笔锋',
+  '海鸥',
 ]
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 function generator(seed) {
@@ -214,6 +216,7 @@ async function starryIsland(work, samples) {
     6: 176000,
     7: 120000,
     10: 46000,
+    13: 11000,
   }))
     groups[id] = new Strokes(Math.ceil(count / detail ** 2), true)
   const point = (id, p, color, tangent, len, size) => groups[id].surface(p, color, tangent, len, size, rand())
@@ -427,6 +430,14 @@ export async function sample(work, flat, samples) {
         1.5,
         rnd() * 3,
       )
+    }
+  }
+  if (diorama && work.id==='beacon'){
+    const birds=groups[14]=new Strokes(180)
+    for(let bird=0;bird<3;bird++)for(let i=-23;i<=23;i++){
+      const u=Math.abs(i/23)
+      const tip=1-u
+      birds.add(i*16/23, 16*(.87*u-.75*u*u),bird, 237,243,232,rnd(), 3.4, .62+2.2*tip,0)
     }
   }
   const pieces = Object.entries(groups).map(([key, data]) => ({ id: Number(key), geometry: data.geometry() }))

@@ -20,10 +20,10 @@ const stills = [
   ...Array.from({ length: 8 }, (_, i) => 'view-' + i * 45),
   'above',
   'below',
-  'swirl',
+  'swirl','turn-in','turn-out','ribbon','wake',
   'cloud',
   'rain',
-  'lift',
+  'lift','break','gather','fall','land',
 ]
 const expected = movie
   ? ['wind', ...Array.from({ length: frameCount }, (_, i) => String(i).padStart(4, '0'))]
@@ -126,6 +126,12 @@ const server = await createServer({
   cacheDir: 'node_modules/.vite-export',
   server: { host: '127.0.0.1', port: 5194, strictPort: true, hmr: false, ws: false, watch: null },
   plugins: [
+    {
+      name:'no-live-reload-on-export',
+      transformIndexHtml(html){
+        return html.replace('<script type="module" src="/@vite/client"></script>','')
+      }
+    },
     {
       name: 'render-export',
       configureServer(s) {

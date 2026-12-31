@@ -1,6 +1,7 @@
 import { terrain, illumination } from './terrain.js'
 import { buildings } from './village.js'
 import { grove } from './grove.js'
+import { currentsOverSky } from './currents.js'
 import { heavens } from './sky.js'
 
 export const orbitPeriod = 24
@@ -13,4 +14,5 @@ export function buildIsland({ source, point, rand, detail }) {
   grove(scene)
   terrain(scene)
   heavens(scene)
+  currentsOverSky(scene)
 }

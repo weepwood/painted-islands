@@ -1,3 +1,4 @@
+import { visibleAt } from './motion/timeline.js'
 import * as THREE from 'three'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
@@ -128,6 +129,7 @@ export class Stage {
       uPulse: uniform(0),
       uZoom: uniform(1),
       uFit: uniform(1),
+      uSpace: uniform(1),
       uFamily: uniform(0),
       uWork: uniform(works.indexOf(work)),
       uRole: uniform(-1),
@@ -142,7 +144,7 @@ export class Stage {
         fragmentShader: brushFragment,
         transparent: true,
         depthTest: true,
-        depthWrite: piece.id !== 11,
+        depthWrite: piece.id !== 11 && piece.id !== 13,
         toneMapped: false,
       })
       const mesh = new THREE.Mesh(piece.geometry, material)
@@ -254,10 +256,11 @@ export class Stage {
     const flatness = THREE.MathUtils.lerp(+current.flat, +(arriving?.flat ?? current.flat), blend)
     const framed = THREE.MathUtils.lerp(+current.framed, +(arriving?.framed ?? current.framed), blend)
     const drift = 1 - flatness
+    const driftWeight = current.orbital?Math.min(1,blend*5):arriving?.orbital?Math.min(1,(1-blend)*5):1
     root.rotation.y = this.canOrbit
       ? 0
-      : this.angle.x + drift * (0.038 * Math.sin(time * 0.265) + arc * 0.086)
-    root.rotation.x = this.canOrbit ? 0 : this.angle.y + drift * (0.018 * Math.sin(time * 0.36) - arc * 0.045)
+      : this.angle.x + driftWeight * drift * (0.038 * Math.sin(time * 0.265) + arc * 0.086)
+    root.rotation.x = this.canOrbit ? 0 : this.angle.y + driftWeight * drift * (0.018 * Math.sin(time * 0.36) - arc * 0.045)
     root.position.y = (this.lift + this.frameLift * framed) / this.unit + this.pan.y
     root.position.x = this.pan.x
     const breathe = 1 + drift * 0.018 * Math.sin(time * 0.41)
@@ -278,6 +281,7 @@ export class Stage {
       u.uPhase.value = progress
       u.uPulse.value = pulse
       u.uZoom.value = this.zoom
+      u.uSpace.value=Math.min(this.maxWidth/702,this.maxHeight/598)
       u.uFit.value = Math.min(
         this.maxWidth / set.width,
         (set.framed ? this.flatHeight : this.maxHeight) / set.height,
@@ -288,14 +292,11 @@ export class Stage {
         const extra = Math.max(0, elevation - 0.434) * 255
         u.uFit.value *= 614 / (614 + extra)
       }
-      if (arriving) {
-        set.group.visible =
-          set === arriving
-            ? progress > (this.family === 0 ? 0.294 : 0.312)
-            : progress < (this.family === 0 ? 0.346 : 0.691)
-      }
+      if (arriving) set.group.visible=visibleAt(this.family,progress,set===arriving)
     }
-    this.bloom.strength = 0.2 + 0.17 * pulse
+    const night=THREE.MathUtils.lerp(+!!current.work.night,+!!(arriving||current).work.night,blend)
+    this.bloom.threshold=.96-.12*night
+    this.bloom.strength = .16+.11*night+.10*pulse
     this.composer.render()
     this.dirty = false
   }

@@ -1,3 +1,4 @@
+import {transitionFor,durations,pulseAt} from './motion/timeline.js'
 import { asset } from './assets.js'
 import './style.css'
 import { Stage } from './stage.js'
@@ -137,13 +138,13 @@ async function change(i, plane = flat) {
   paused = false
   try {
     const next = await stage.prepare(works[i], plane)
-    const family = plane !== flat || plane ? 2 : works[i].night ? 1 : 0
+    const family = transitionFor(stage.current,next)
     transition = {
       i,
       flat: plane,
       family,
       progress: 0,
-      duration: reduced ? 0.65 : [7.35, 3.9, 1.85][family],
+      duration: reduced ? 0.65 : durations[family],
       labelled: false,
     }
     stage.transition(next, family)
@@ -193,8 +194,7 @@ function setProgress(t, manual = false) {
     byId('painting').setAttribute('aria-pressed', tr.flat)
     byId('island').setAttribute('aria-pressed', !tr.flat)
   }
-  const phase = tr.progress * Math.PI
-  pulse = Math.sin(phase) * (tr.family === 0 ? 0.65 + 0.35 * Math.sin(4 * phase) : 1)
+  pulse = pulseAt(tr.family,tr.progress)
   if (!manual) seek.value = Math.round(tr.progress * 1000)
   seek.style.setProperty('--played', tr.progress * 100 + '%')
   seek.setAttribute('aria-valuetext', Math.round(tr.progress * 100) + '%')

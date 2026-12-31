@@ -13,10 +13,10 @@ const hill = (x, z) => exp(-x * x - z * z)
 export function height(x, z) {
   return (
     5 +
-    75 * hill((x - 267) / 142, (z + 31) / 175) +
+    95 * hill((x - 293) / 137, (z + 12) / 156) +
     46 * hill((x + 133) / 154, (z + 156) / 89) +
     27 * hill((x + 248) / 91, (z + 76) / 81) +
-    25 * hill((x - 52) / 154, (z + 258) / 96) +
+    8 * hill((x - 52) / 154, (z + 258) / 96) +
     9 * sin(x * 0.021 + z * 0.008) * cos(z * 0.019) +
     2.5 * sin(x * 0.04 - z * 0.033) +
     1.15 * sin(z * 0.056 + x * 0.088)
@@ -31,13 +31,13 @@ export function rim(a) {
   return [344 * u * r, 317 * v * r]
 }
 export function road(z) {
-  return -z * 0.245 + 27 * sin(z * 0.016 + 0.6) + 11 * cos(z * 0.034) + 24
+  return -z * 0.215 + 17 * sin(z * 0.022 + 0.6) + 8 * cos(z * 0.034) + 24
 }
 function trail(x, z) {
   // A bend in the village lane and a thinner path behind the church.
   const u = x - road(z)
   const v = z - 28 - 22 * sin(0.035 * x) - 0.13 * x
-  return Math.min(abs(u) / (11 + 3 * sin(0.05 * z)), abs(v) / (7 + 1.6 * sin(0.035 * x)))
+  return Math.min(abs(u) / (13 + 3 * sin(0.05 * z)), abs(v) / (7 + 1.6 * sin(0.035 * x)))
 }
 function floorPaint(scene, x, z) {
   const { rand, source } = scene
@@ -46,18 +46,18 @@ function floorPaint(scene, x, z) {
     p = trail(x, z)
   const grain = rand()
   const grass = clamp01(0.49 + 0.19 * w + 0.085 * v + 0.17 * sin(z * 0.04 + x * 0.01))
-  let color = mix([27, 48, 104], [52, 121, 151], grass)
+  let color = mix([22, 43, 109], [40, 109, 164], grass)
   // Weave old pigment back into the meadow using only pixels classified
   // as pasture. Roofs, trees and ground shadows have their own geometry.
   const tex = source.pigment(x + 400, 515 + 0.435 * z - height(x, z) * 0.9, 3)
   if (tex) color = mix(color, tex, 0.42)
   const track = clamp01((1.44 - p + v * 0.15 + grain * 0.52) * 1.35)
   const glints = rand()
-  color = mix(color, mix([73, 117, 166], [173, 211, 190], grain * 0.77 + 0.14 * w), track * 0.91)
-  if (glints > 0.968 && track < 0.13)
-    color = mix(color, glints > 0.993 ? [164, 175, 91] : [96, 156, 169], 0.64)
+  color = mix(color, mix([73, 117, 166], [173, 211, 190], grain * 0.88 + 0.17 * w), track * 0.91)
+  if (glints > 0.937 && track < 0.13)
+    color = mix(color, glints > 0.993 ? [164, 175, 91] : [105, 165, 194], 0.78)
   const ao = scene.shade.at(x, z)
-  let tone = (0.91 + 0.073 * v + 0.063 * w + 0.37 * (rand() - 0.5)) * ao
+  let tone = (0.98 + 0.088 * v + 0.063 * w + 0.37 * (rand() - 0.5)) * ao
   const sun = height(x - 2, z + 2) - height(x + 2, z - 2)
   tone *= 1 + sun * 0.046
   const light = scene.shade.light(x, z)

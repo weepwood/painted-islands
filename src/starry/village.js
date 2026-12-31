@@ -9,8 +9,8 @@ export const village = [
   [-252, 49, 33, 29, 29, 13, 0.42],
   [-265, -39, 38, 29, 35, 18, -0.62],
   [-132, -73, 41, 31, 26, 15, 1.21],
-  [-24, -75, 46, 37, 32, 18, -0.52],
-  [22, 227, 47, 31, 24, 12, -0.38],
+  [-28, -62, 42, 32, 30, 14, -0.28],
+  [28, 225, 43, 29, 22, 13, -0.38],
   [49, 167, 36, 28, 22, 12, 1.31],
   [110, 144, 37, 28, 32, 19, -0.75],
   [65, 81, 41, 31, 27, 14, 0.24],
@@ -19,9 +19,9 @@ export const village = [
   [200, -21, 40, 29, 23, 12, 1.08],
   [249, -31, 40, 33, 31, 19, -0.36],
   [269, 32, 34, 27, 32, 16, 0.36],
-  [93, -136, 44, 28, 32, 17, 0.44],
-  [6, -203, 44, 36, 32, 18, -0.56],
-  [-71, -179, 40, 30, 24, 18, -1.1],
+  [95, -113, 49, 27, 26, 12, 0.44],
+  [16, -141, 41, 29, 22, 12, -0.38],
+  [-87, -158, 43, 30, 21, 14, -1.1],
   [-154, -149, 36, 28, 30, 16, -0.42],
   [-188, -90, 39, 28, 25, 14, 0.61],
 ]
@@ -36,7 +36,7 @@ const roofs = [
   [21, 35, 79],
   [30, 41, 93],
   [36, 43, 93],
-  [52, 45, 74],
+  [33, 47, 102],
   [24, 37, 69],
 ]
 const ink = [13, 22, 50],
@@ -77,7 +77,7 @@ function cottage(scene, spec, id) {
       offset = (gable ? halfX : halfZ) * sign
     const uvec = gable ? [0, 0, 1] : [1, 0, 0]
     const normal = gable ? local(sign, 0, 0) : local(0, 0, sign)
-    const light = 0.79 + 0.31 * normal[0] + 0.07 * normal[2] + 0.11 * sin(id + 1.56 * side)
+    const light = 0.73 + 0.32 * normal[0] + 0.07 * normal[2] + 0.11 * sin(id + 1.56 * side)
     const face = (u, y, overhang = 0) =>
       gable ? [ox + offset + overhang * sign, y, oz + u] : [ox + u, y, oz + offset + overhang * sign]
     const put = (u, y, extra, col, dir, len, size) => mark(...face(u, y, extra), col, dir, len, size)
@@ -171,7 +171,7 @@ function cottage(scene, spec, id) {
         const light = (sign > 0 ? 0.94 : 1.18) + 0.24 * rib + 0.29 * rand() + 0.14 * sin(id * 0.85)
         // Sloped blue roofs sampled in the village, wrapped along each gable.
         const tex = pigment(468 + x * 0.83 + 2 * sin(id + v * 5), 666 + 13 * v + 2.3 * cos(x * 0.23 + id))
-        let color = tint(mix(roofColor, tex, 0.38), light)
+        let color = tint(mix(roofColor, tex, 0.21), light)
         if ((i + id) % 13 === 0) color = mix(color, [127, 97, 84], 0.43)
         if (rand() > 0.926) color = mix(color, [94, 139, 175], 0.41)
         if (i < 2 || i > nx - 2 || j > nz - 2) color = ink

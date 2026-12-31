@@ -1,15 +1,16 @@
+import { pulseAt,transitionFor } from '/src/motion/timeline.js'
 import { Stage } from '/src/stage.js'
 import { Sound } from '/src/audio.js'
 import { works } from '/src/paint.js'
 import { settings } from './settings.js'
 const line = document.querySelector('p')
 const stage = new Stage(document.getElementById('frame'))
+stage.renderer.debug.onShaderError=(gl,program,vertex,fragment)=>{throw new Error([gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment),gl.getProgramInfoLog(program)].filter(Boolean).join(" "))}
 const { movie, orbit, fps, duration, frameCount } = settings(location.search.slice(1))
 stage.samples = 724
 stage.resize(orbit ? 1296 : 1080, orbit ? 1080 : 900, movie ? 1 : 1.4)
 async function take(name, time, progress = 0) {
-  const pulse =
-    Math.sin(progress * Math.PI) * (stage.family === 0 ? 0.65 + 0.35 * Math.sin(4 * Math.PI * progress) : 1)
+  const pulse=pulseAt(stage.family,progress)
   stage.draw(time, 1 / fps, progress, pulse)
   const bytes = await new Promise((resolve) => stage.canvas.toBlob(resolve, 'image/jpeg', 0.97))
   const response = await fetch('/capture/' + name, { method: 'POST', body: bytes })
@@ -38,11 +39,21 @@ async function run() {
     stage.angle.set(0, 0)
     stage.transition(await scene(3), 1)
     await take('swirl', 4, 0.51)
+    await take('turn-in', 3.3, 0.31)
+    await take('turn-out', 4.7, 0.69)
+    stage.setCurrent(await scene(1))
+    stage.transition(await scene(0),3)
+    await take('ribbon', 3.6, 0.5)
+    await take('wake', 4.4, 0.74)
     stage.setCurrent(await scene(0))
     stage.transition(await scene(1), 0)
     await take('cloud', 4, 0.34)
     await take('rain', 6, 0.671)
-    await take('lift', 3, 0.211)
+    await take('lift', 3, 0.176)
+    await take('break', 2, 0.102)
+    await take('gather', 3.5, 0.235)
+    await take('fall', 5, 0.52)
+    await take('land', 7, 0.82)
   } else {
     const shots = orbit
       ? []
@@ -61,7 +72,7 @@ async function run() {
       let pulse = 0
       if (shot) {
         const t = (i - shot[0]) / shot[1]
-        pulse = Math.sin(t * Math.PI) * (shot[3] === 0 ? 0.65 + 0.35 * Math.sin(4 * Math.PI * t) : 1)
+        pulse = pulseAt(shot[3],t)
       }
       sound.update(pulse, false, i / fps)
     }
