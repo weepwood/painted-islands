@@ -6,13 +6,13 @@
   --paper: #f6f0e2;
   --gold: #e9c786;
   --accent: #e7c47a;
-  --accent-rgb: 231, 196, 122;
+  --accent-rgb: 231 196 122;
   --ink: #d8e5ff;
-  --ink-rgb: 216, 229, 255;
+  --ink-rgb: 216 229 255;
   --panel: #07162d;
-  --panel-rgb: 7, 22, 45;
+  --panel-rgb: 7 22 45;
   --fog: #315784;
-  --fog-rgb: 49, 87, 132;
+  --fog-rgb: 49 87 132;
   --pad: clamp(26px, 4vw, 84px);
   --bottom: clamp(32px, 6.4vh, 76px);
   --serif: 'Cormorant Garamond', Georgia, serif;
@@ -81,6 +81,9 @@ main :is(header, .meta, .modes, nav, #seek) {
 }
 main.ui-idle :is(header, .meta, .modes, nav, #seek) {
   opacity: 0;
+  pointer-events: none;
+}
+main.ui-idle :is(header, .modes, nav) :is(.tools, button) {
   pointer-events: none;
 }
 header,

@@ -42,7 +42,8 @@ let elapsed = 0,
 function mixRgb(a, b, t) {
   const left = a.split(',').map(Number)
   const right = b.split(',').map(Number)
-  return left.map((value, i) => Math.round(value + (right[i] - value) * t)).join(',')
+  // CSS consumes these channels as rgb(var(--accent-rgb) / alpha).
+  return left.map((value, i) => Math.round(value + (right[i] - value) * t)).join(' ')
 }
 function applyTheme(from, to = from, amount = 1) {
   const a = themeFor(from), b = themeFor(to)
@@ -69,7 +70,8 @@ function wakeControls() {
   clearTimeout(idleTimer)
   if (!reduced && !dialog.open && !viewpoints.open)
     idleTimer = setTimeout(() => {
-      if (!dialog.open && !viewpoints.open) mainElement.classList.add('ui-idle')
+      if (!dialog.open && !viewpoints.open && !mainElement.querySelector(':focus-visible'))
+        mainElement.classList.add('ui-idle')
     }, idleDelay)
 }
 
@@ -443,7 +445,7 @@ function bind() {
     if (e.key.toLowerCase() === 'd') stage.turn(Math.PI / (e.shiftKey ? 2 : 12))
     if (e.key === 'ArrowRight') move(1)
     if (e.key === 'ArrowLeft') move(-1)
-    if (e.key === ' ') {
+    if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault()
       togglePlay()
     }
@@ -471,6 +473,7 @@ function bind() {
     { passive: false },
   )
   const fingers = new Map()
+  let wakingTouch = false
   window.addEventListener('pointermove', wakeControls, { passive: true })
   window.addEventListener('pointerdown', wakeControls, { passive: true })
   function distance() {
@@ -478,9 +481,14 @@ function bind() {
     return Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))
   }
   stageElement.onpointerdown = (e) => {
+    if (!fingers.size) wakingTouch = e.pointerType === 'touch' && mainElement.classList.contains('ui-idle')
     fingers.set(e.pointerId, e)
     stageElement.setPointerCapture(e.pointerId)
   }
+  // A wake-up tap can synthesize a click on a button that just became visible.
+  stageElement.addEventListener('touchend', (e) => {
+    if (wakingTouch && e.cancelable) e.preventDefault()
+  }, { passive: false })
   stageElement.onpointermove = (e) => {
     const last = fingers.get(e.pointerId)
     if (!last) return
