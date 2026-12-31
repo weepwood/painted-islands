@@ -11,12 +11,15 @@ export function sky({ id, art, detail, mark, rand }) {
   const radius = garden ? 844 : 648
   // Even the narrow portrait crop needs samples between the large canopy marks.
   const step = min(16.25, (garden ? 9.55 : 6.7) * detail)
+  // At the coarsest garden spacing the portrait crop is just twelve
+  // dabs wide. Interleave the rows to close vertical gaps at low pitch.
+  const stagger = garden && step === 16.25
   const rows = ceil(PI * radius / step)
   for (let row = 0; row < rows; row++) {
     const latitude = PI * ((row + 0.5) / rows - 0.5)
     const cols = max(1, ceil(tau * radius * cos(latitude) / step))
     for (let col = 0; col < cols; col++) {
-      const azimuth = tau * col / cols
+      const azimuth = tau * (col + (stagger && row%2 ? .5 : 0)) / cols
       const r = radius * cos(latitude)
       const x = r * sin(azimuth), z = -r * cos(azimuth)
       const v = art.V(radius * sin(latitude), z)

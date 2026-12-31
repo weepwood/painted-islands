@@ -1,5 +1,6 @@
 import { dressParty } from './garden-costume.js'
-import { resting, animal } from './garden-picnic.js'
+import { resting } from './garden-picnic.js'
+import { animal } from './garden-animals.js'
 import { lightSlope } from '../lighting.js'
 import { clamp01, mix, tau, tint } from '../starry/terrain.js'
 
@@ -12,22 +13,26 @@ const hair = [66, 49, 44], skin = [183, 132, 96], shoe = [33, 32, 39]
 // of the last visible pixel (often the tip of a shoe or an occluding hem).
 // u, foot, top, costume, facing, pose, turn toward the viewer (radians)
 export const visitors = [
-  [35,32,23.5,blue,-1,'walk',.42], [40.7,31,22.5,ink,1,'walk',-.54],
-  [67,34,21,ochre,-1,'dress',.22], [72,40,30,ink,-1,'walk',-.8],
-  [21,39,29,blue,-1,'dress',-.66], [38,41,30,russet,1,'dress',.68],
+  [34.1,32,23.5,blue,-1,'walk',.42], [40.7,31,22.5,ink,1,'walk',-.54],
+  [67.55,34,21,ochre,-1,'dress',.22], [72,40,30,ink,-1,'walk',-.8],
+  [21,39,29,blue,-1,'dress',-.66], [39.8,39.4,29.2,russet,1,'dress',.68],
   [31,41,35,linen,-1,'sit',.23], [16.6,55,39,russet,-1,'dress',-.56],
-  [26.5,56,41,russet,1,'walk',.5], [32,54,35,russet,-1,'picnic',-.39],
-  [59,61,43,ochre,-1,'dress',-.4], [67,61,42,ink,1,'walk',.66],
+  [26.5,56,41,russet,1,'walk',.5], [31.25,53.8,36.3,russet,-1,'picnic',-.39],
+  [58.55,61.4,43.8,[76,54,59],-1,'dress',-.52], [68.05,61.8,44.2,[74,56,63],1,'dress',.72],
   [59,40,33,linen,1,'sit',-.36],
-  [49.8,56,11.8,[196,153,135],-1,'sunshade',1.38],
-  [44.05,58,38.5,[225,213,187],-1,'child',1.49],
-  [9.2,59,32,[146,69,49],-1,'angler',-.36], [20,64,55,[134,92,60],-1,'dog',-.33],
-  [22.8,79,55.2,blue,-1,'sit',-.3], [34.4,82,56,silk,-1,'seatedDress',.36],
-  [44,85,69,ink,-1,'sniff',.25], [21.5,91,74,[141,65,44],-1,'recline',.10],
-  [69,94,85,[102,60,40],-1,'monkey',.24],
-  [78.9,80.7,12.4,[84,82,95],-1,'gentleman'], [85.6,88,9,blue,-1,'parasol'],
+  [49.65,54.9,12.5,[166,133,128],-1,'sunshade',1.38],
+  [44.5,56.55,41.15,[223,214,199],-1,'child',1.49],
+  [9.2,59,32,[146,69,49],-1,'angler',-.36], [16.7,59.4,51.9,[125,77,48],1,'dog',.29],
+  [22.75,78.3,55.9,[47,52,66],-1,'sit',-.3], [34.05,80.2,56.3,[77,68,82],-1,'seatedDress',.36],
+  [43.25,84.65,68.55,[30,28,33],-1,'sniff',.48], [22,89.7,73.8,[135,64,47],-1,'recline',.10],
+  [67.6,93.6,84.4,[81,48,35],-1,'monkey',.20],
+  [78.95,79.65,12.55,[87,87,100],-1,'gentleman'], [85.45,87.45,9.85,blue,-1,'parasol'],
 ]
 const couple = [[74.3,98,82,[41,51,66],-1], [79.4,97,84,[68,78,91],-1,'dress']]
+
+export function isAnimal(pose) {
+  return pose === 'sniff' || pose === 'dog' || pose === 'monkey'
+}
 
 export function sites(scene) {
   const { id, art, groundZ, height } = scene
@@ -48,11 +53,18 @@ function tailor(scene, site) {
   const ct = cos(turn), st = sin(turn)
   const sideLight = (u, y, w) => -facing * lx * (u*ct + w*st) + y + lz * (w*ct - u*st)
   const garden = scene.id === 'garden'
-  const grain = (h > 270 ? 2.45 : h > 160 ? 2.13 : h > 95 ? 1.87 : 1.67) * detail
+  const pet = isAnimal(site.pose)
+  const spacing = pet ? 1.79 : h > 270 ? 2.45 : h > 160 ? 2.13 : h > 95 ? 1.87 : 1.67
+  // Thin animal legs need smaller dabs even on the lowest tier.
+  const grain = spacing * (pet ? 1+.62*(detail-1) : detail)
   const position = ([u, v, w]) => {
     if (garden && v < 0) v = 0
     const a = x - (u*ct + w*st) * h * facing, b = z + h * (w*ct - u*st)
-    return [a, floor + h * v + (height(a, b) - floor) * clamp01(1 - v * 6), b]
+    // Blend the slope into the lower legs. On short animals a single
+    // paw can be wider than the entire transition used on a standing leg.
+    const foot = height(a,b)
+    const y = floor + h*v + (foot-floor)*clamp01(1-v*(pet ? 2.6 : 6))
+    return [a, garden ? max(foot,y) : y, b]
   }
   // Transform a second sitter's contact point back into this frame.
   function local([a, y, b]) {
@@ -65,7 +77,7 @@ function tailor(scene, site) {
     const d = [-facing*(ct*dir[0]+st*dir[2]), dir[1], ct*dir[2]-st*dir[0]]
     // Borrow broken colour from the matching fabric on the visible side.
     // Suppress sharp mismatches such as sunlight between two silhouettes.
-    if (q[2] > z) {
+    if (!pet && q[2] > z) {
       const u = art.U(q[0]), v = art.V(q[1],q[2])
       if (art.layer(u,v) === 8) {
         const sample = art.rgb(u,v)
@@ -73,7 +85,8 @@ function tailor(scene, site) {
         rgb = mix(rgb,sample,.58 * clamp01(1 - difference/150))
       }
     }
-    point(8, q, tint(rgb, light * (.9 + .2 * rand())), d, step * 2.38, step * 2.12)
+    const size = pet ? step*.88 : step
+    point(8, q, tint(rgb, light * (.9 + .2 * rand())), d, size*2.38, size*2.12)
   }
   // A closed sweep, including sharp ledges (hat brim, cuffs and hem).
   // Each row gives height, x/z radii and an optional shift in x/z.

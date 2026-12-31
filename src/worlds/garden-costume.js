@@ -2,15 +2,15 @@ import { clamp01, mix, tau, tint } from '../starry/terrain.js'
 
 const { abs, ceil, cos, hypot, max, sin } = Math
 const ink = [35,39,48], ribbon = [61,65,86], hair = [64,44,43]
-const plum = [114,57,65], skin = [170,118,87], glove = [170,141,110]
+const plum = [114,57,65], skin = [163,124,100], glove = [148,117,96]
 const linen = [209,201,175], boot = [38,33,40], wood = [99,64,40]
 const between = (a,b,t) => a.map((v,i) => v + (b[i]-v)*t)
 
 // Hand and props refer to the same points, including across two local frames.
-const handle = [-.143,.658,.118], ferrule = [.057,1.022,.044]
-const redHandle = [-.096,.609,.152], redTip = [-.039,1.032,.011]
-const linked = [-.116,.352,-.071]
-export const leash = [-.16,.467,-.09]
+const handle = [-.137,.649,.116], ferrule = [.059,1.022,.044]
+const redHandle = [-.083,.608,.138], redTip = [-.035,1.012,.006]
+const linked = [-.064,.276,-.087]
+export const leash = [-.151,.458,-.079]
 
 // The pole is the axis of the canopy. Two perpendicular unit vectors give
 // every rib the same reach, even when the pole leans in both directions.
@@ -33,7 +33,7 @@ export function shade(model, grip, tip, radius, drop, red = false) {
   const { thread, dot, sideLight, grain, h } = model
   const panels = red ? 8 : 10
   const { axis, east, south, cloth } = parasol(grip,tip,radius,drop,panels)
-  const silk = red ? [165,67,39] : [43,49,61]
+  const silk = red ? [157,65,46] : [39,43,50]
   const edge = tint(silk,.71), rib = mix(silk,linen,red ? .32 : .22)
   const step = grain * (red ? .93 : .84)
   const rows = ceil(1.08*h*hypot(radius,drop)/step)
@@ -72,51 +72,54 @@ export function portrait(model, u, y, scale, style) {
   const rows = profile => profile.map(([v,r,s,x=0]) => [y+v*scale,r*scale,s*scale,u+x*scale])
   const tall = style === 'tall', child = style === 'child', lady = style === 'lady'
   const male = tall || style === 'straw'
-  const face = child ? [198,144,111] : male ? [151,96,72] : skin
-  const fine = model.h > 300 ? .58 : .82
-  shape(rows([[-.05,0,0,-.024],[-.045,.017,.019,-.02],[-.031,.032,.031,-.008],
-    [-.009,.041,.036],[.013,.042,.036],[.034,.04,.034,.002],[.049,.031,.028,.004],[.056,0,0]]),
+  const face = child ? [198,144,111] : male ? [145,105,89] : skin
+  const fine = model.h > 300 ? .65 : .88
+  shape(rows([[-.05,0,0,-.024],[-.046,.014,.019,-.022],[-.036,.027,.026,-.011],
+    [-.019,.037,.032,-.003],[0,.042,.035],[.017,.041,.034,.001],
+    [.034,.039,.033,.003],[.049,.03,.027,.004],[.056,0,0]]),
   (v,c) => {
     const high = (v-y)/scale
-    if (c > (male ? .12 : -.05)-max(0,high)*15 || high > .032) return hair
-    return tint(face,.97-.29*clamp01((high+.002)/.032))
+    const temple = (male ? .22 : .07) - max(0,high)*13
+    if (c > temple || high > .032) return tint(hair,.91+.21*c)
+    return tint(face,.96-.31*clamp01((high+.001)/.031))
   },0,fine)
   const blob = (x,v,z,r,s,t,color) => oval(head(x,v,z),r*scale,s*scale,t*scale,color,fine)
-  blob(-.041,-.006,0,.008,.009,.008,face)
+  // A wedge continuous with the brow, tapering back into the cheek.
+  shape(rows([[-.015,0,0,-.039],[-.011,.005,.007,-.043],
+    [-.008,.006,.006,-.044],[.009,.002,.005,-.04]]),face,0,fine)
   for (const side of [-1,1]) {
-    blob(.004,-.007,side*.035,.008,.012,.004,face)
-    thread(head(-.041,.007,side*.012),head(-.036,.007,side*.023),.004*scale,ink)
+    blob(.002,-.006,side*.033,.007,.011,.004,tint(face,.86))
+    thread(head(-.039,.004,side*.013),head(-.033,.005,side*.022),.0035*scale,hair)
     if (model.h > 150) {
-      thread(head(-.041,.014,side*.011),head(-.033,.015,side*.025),.003*scale,hair)
-      thread(head(-.041,-.022,0),head(-.038,-.021,side*.011),.003*scale,plum)
+      thread(head(-.042,-.021,0),head(-.039,-.022,side*.011),.0027*scale,plum)
       if (lady) blob(.001,-.019,side*.037,.004,.005,.004,linen)
     }
   }
   if (male) {
-    blob(-.04,-.017,0,.009,.006,.025,hair)
+    blob(-.039,-.017,0,.007,.005,.021,hair)
     if (tall) blob(-.021,-.04,0,.021,.014,.025,hair)
   } else if (!child) {
-    blob(.04,.009,0,.024,.027,.032,hair)
-    blob(.049,-.007,0,.016,.016,.022,ink)
+    blob(.039,.008,0,.021,.027,.029,hair)
+    blob(.044,-.014,0,.014,.014,.021,ink)
   }
   // Distinct flat silk hat, tilted flower bonnet and straw boater.
-  const brim = tall ? .069 : lady ? .071 : .064
-  const brimDepth = brim * (tall ? .92 : lady ? .77 : .86)
+  const brim = tall ? .063 : lady ? .064 : .061
+  const brimDepth = brim * (tall ? .91 : lady ? .76 : .86)
   const felt = tall || lady ? ink : child ? linen : [191,148,82]
   const band = tall ? ribbon : plum
   shape(rows([[.031,0,0],[.033,brim,brimDepth],[.04,brim,brimDepth],[.041,.045,.043]]),
     felt,0,.73,(p,v,c,b) => {
-      p[1] += scale*(tall ? .004*b*b : .01*c)
+      p[1] += scale*(tall ? .003*b*b : .006*c)
       if (lady) p[0] -= .009*scale
     })
-  const crown = tall ? .116 : lady ? .076 : .069
-  shape(rows([[.034,.045,.042],[.053,.044,.041],[crown-.007,tall ? .047 : .041,tall ? .044 : .038],
-    [crown,tall ? .046 : .034,tall ? .043 : .029],[crown,0,0]]),
+  const crown = tall ? .11 : lady ? .069 : .065
+  shape(rows([[.034,.042,.04],[.053,.04,.039],[crown-.007,tall ? .043 : .039,tall ? .04 : .036],
+    [crown,tall ? .043 : .031,tall ? .04 : .028],[crown,0,0]]),
   (v,c,b) => v < y+.054*scale ? band : tint(felt,1+.28*max(0,b)**8),0,.78)
   if (lady) {
     for (const side of [-1,1]) {
-      blob(-.022,.06,.036*side,.02,.014,.011,plum)
-      blob(-.009,.064,.043*side,.011,.012,.008,[161,76,51])
+      blob(-.031,.054,.028*side,.018,.013,.012,plum)
+      blob(-.019,.06,.036*side,.011,.012,.009,[187,91,51])
     }
     thread(head(.033,.049,.028),head(.057,.012,.032),.012,ribbon)
   }
@@ -124,16 +127,22 @@ export function portrait(model, u, y, scale, style) {
 
 export function arm(model, shoulder, elbow, hand, sleeve, cuff, palm, r = .032) {
   const { limb, oval } = model
-  const wrist = between(elbow,hand,.85)
-  oval(shoulder,r,r,r,sleeve)
-  limb(shoulder,elbow,r,.78*r,sleeve)
-  oval(elbow,.8*r,.8*r,.8*r,sleeve)
-  limb(elbow,wrist,.78*r,.52*r,cuff)
-  limb(wrist,hand,.53*r,.43*r,palm)
-  oval(hand,.6*r,.71*r,.49*r,palm,.76)
+  const wrist = between(elbow,hand,.84)
+  // Round the sleeve cap into the bodice. The forearm is fullest just
+  // below the crook, then narrows to a bound cuff and a turned palm.
+  oval(shoulder,r,r,.94*r,sleeve)
+  limb(shoulder,elbow,r,.75*r,sleeve)
+  oval(elbow,.76*r,.77*r,.76*r,sleeve)
+  const fold = between(elbow,hand,.25)
+  limb(elbow,fold,.73*r,.76*r,cuff)
+  limb(fold,wrist,.76*r,.46*r,cuff)
+  limb(wrist,hand,.46*r,.41*r,palm)
+  oval(hand,.54*r,.63*r,.43*r,palm,.82)
   if (model.h > 150) {
-    limb(between(elbow,hand,.8),wrist,.61*r,.6*r,mix(cuff,linen,.43))
-    oval([hand[0]-.38*r,hand[1]+.24*r,hand[2]],.33*r,.35*r,.45*r,palm,.72)
+    limb(between(elbow,hand,.79),wrist,.55*r,.54*r,mix(cuff,linen,.35))
+    const thumb = between(wrist,hand,.58)
+    thumb[1] += .37*r
+    oval(thumb,.35*r,.29*r,.4*r,palm,.79)
   }
 }
 
@@ -154,7 +163,7 @@ function collar(model,x,y,color) {
 function promenade(model) {
   const { shape, limb, thread } = model
   for (const s of [-1,1]) {
-    const x = -.013-.028*s, z = .031*s
+    const x = -.021-.038*s, z = .032*s
     shoe(model,x,z)
     limb([x,.033,z],[x+.003,.224,z],.019,.023,ribbon,1.27)
     limb([x+.003,.224,z],[-.031,.438,z],.024,.031,ink,1.32)
@@ -163,48 +172,48 @@ function promenade(model) {
     [.496,.044,.054,-.043],[.531,.041,.05,-.048]],ink,0,1.36)
   // The front panel falls straight. Fabric is gathered over a shelf at
   // the back, then drops under its own weight to a heavier bound edge.
-  const silk = [56,67,96]
-  shape([[.034,.113,.093,.013],[.027,.128,.101,.014],[.044,.128,.101,.014],
-    [.083,.126,.099,.014],[.238,.121,.093,.015],[.355,.12,.089,.016],
-    [.413,.118,.09,.014],[.461,.115,.088,.013],[.488,.103,.082,.007],
-    [.507,.08,.073,-.012],[.516,.057,.062,-.032],[.535,.042,.05,-.048]],
+  const silk = [51,55,74]
+  shape([[.039,.112,.092,.014],[.032,.128,.103,.015],[.044,.129,.103,.015],
+    [.088,.126,.099,.014],[.241,.118,.091,.011],[.36,.112,.086,.012],
+    [.413,.114,.087,.015],[.452,.116,.088,.016],[.476,.112,.085,.013],
+    [.493,.101,.08,.002],[.506,.077,.071,-.019],[.517,.053,.061,-.039],[.535,.043,.051,-.047]],
   (y,c,b,a) => {
     const phase = 12*a+1.6*y+.6*sin(3*a)
     const gather = cos(phase)*model.sideLight(b,0,-c)
     const hem = y < .04 ? .59 : y < .051 ? .84 : 1
-    return tint(silk,hem*(1.03-.18*c+.07*b+.24*gather+.074*sin(phase)-.26*clamp01((y-.41)/.1)))
+    return tint(silk,hem*(1.01-.13*c+.045*b+.13*gather+.047*sin(phase)-.26*clamp01((y-.41)/.1)))
   },0,.93,(p,y,c,b,a) => {
     const fold = (.003+.004*clamp01((.43-y)/.4))*sin(12*a+1.6*y+.6*sin(3*a))
     p[0] += c*fold
     p[2] += b*fold
-    p[1] += (.005*sin(6*a)-.009*c)*clamp01((.16-y)/.12)
+    p[1] += (.0035*sin(6*a)-.009*c)*clamp01((.16-y)/.12)
   })
   // Tailored basque, jacket seams and the dark waistband above the bustle.
   shape([[.51,.055,.063,-.04],[.529,.047,.056,-.045],[.554,.041,.049,-.049],
-    [.598,.047,.057,-.051],[.646,.059,.071,-.057],[.678,.061,.076,-.058],
-    [.712,.053,.079,-.052],[.731,.044,.07,-.051],[.749,.03,.036,-.055]],
-  (y,c,b,a) => y<.54 ? ink : tint([45,49,58],1.03+.085*cos(8*a)-.07*c),0,.84)
+    [.598,.048,.057,-.05],[.642,.06,.069,-.055],[.668,.062,.074,-.056],
+    [.695,.055,.079,-.051],[.711,.048,.071,-.05],[.721,.039,.055,-.051],[.734,.03,.033,-.055]],
+  (y,c,b,a) => y<.54 ? ink : tint([35,39,45],1.03+.085*cos(8*a)-.07*c),0,.84)
   for (const s of [-1,1]) {
-    thread([-.023,.725,.06*s],[-.027,.54,.045*s],.004,ribbon)
+    thread([-.021,.712,.055*s],[-.026,.54,.045*s],.004,ribbon)
     thread([-.027,.54,.045*s],[.066,.487,.05*s],.006,ink)
   }
   // A narrow velvet border follows the draped jacket tails on the shelf.
-  const border = a => [.009+.105*cos(a),.488-.012*sin(a)**2,.084*sin(a)]
+  const border = a => [.006+.106*cos(a),.488-.012*sin(a)**2,.084*sin(a)]
   for (let i=0; i<24; i++) {
     const a = (i-12)*tau/48
     thread(border(a),border(a+tau/48),.006,ink)
   }
-  collar(model,-.057,.749,[163,155,144])
-  portrait(model,-.064,.808,1,'lady')
-  arm(model,[-.053,.711,-.063],[-.055,.566,-.086],leash,ink,[83,67,69],glove)
-  arm(model,[-.053,.711,.065],[-.012,.567,.094],handle,[51,51,63],[113,78,71],glove,.034)
-  shade(model,handle,ferrule,.134,.088)
+  collar(model,-.056,.733,[140,133,126])
+  portrait(model,-.064,.807,1.105,'lady')
+  arm(model,[-.051,.694,-.065],[-.052,.548,-.09],leash,ink,[67,57,64],glove)
+  arm(model,[-.051,.694,.065],[-.013,.551,.091],handle,[43,44,55],[88,68,69],glove,.033)
+  shade(model,handle,ferrule,.135,.086)
 }
 
 function gentleman(model, coat) {
   const { shape, limb, thread } = model
   for (const s of [-1,1]) {
-    const foot = .049*s, z = .045*s
+    const foot = .037*s, z = .045*s
     const knee = [foot*.68-.026,.238,z]
     shoe(model,foot,z,1.08)
     limb([.01,.463,z],knee,.046,.035,ribbon)
@@ -212,8 +221,8 @@ function gentleman(model, coat) {
     limb([foot,.067,z],[foot,.041,z],.029,.031,ink)
   }
   shape([[.33,.072,.084,.022],[.35,.08,.088,.02],[.486,.079,.084,.012],
-    [.582,.062,.073,.006],[.66,.064,.08,-.002],[.735,.071,.09,-.008],
-    [.791,.057,.095,-.004],[.817,.032,.044,-.008]],
+    [.582,.062,.073,.006],[.66,.064,.08,-.002],[.714,.072,.089,-.008],
+    [.763,.064,.096,-.005],[.784,.053,.077,-.005],[.804,.03,.036,-.009]],
   (y,c,b) => {
     if (c<-.9 && y>.718) return abs(b)<.12 ? plum : linen
     if (c<-.72 && y>.618+.12*abs(b)) return tint(coat,.71)
@@ -223,21 +232,21 @@ function gentleman(model, coat) {
   thread([.103,.34,0],[.092,.49,0],.006,ink)
   for (const s of [-1,1]) thread([-.033,.529,.066*s],[.036,.513,.081*s],.009,ribbon)
   const cane = [-.12,.491,.102]
-  arm(model,[-.005,.778,.076],[-.024,.612,.093],cane,coat,coat,glove,.036)
-  arm(model,[-.005,.778,-.076],[-.046,.632,-.102],[-.136,.594,-.072],coat,coat,skin,.035)
+  arm(model,[-.005,.761,.076],[-.024,.612,.093],cane,coat,coat,glove,.036)
+  arm(model,[-.005,.761,-.076],[-.046,.632,-.102],[-.136,.594,-.072],coat,coat,skin,.035)
   thread([-.146,.001,.1],cane,.008,wood)
   thread([-.14,.494,.102],[-.097,.494,.102],.012,glove)
-  for (const s of [-1,1]) thread([-.054,.786,.063*s],[-.074,.68,0],.009,ribbon)
+  for (const s of [-1,1]) thread([-.051,.773,.063*s],[-.074,.68,0],.009,ribbon)
   for (let i=0; i<4; i++) model.oval([-.067,.65-i*.043,.01],.006,.006,.006,ink,.74)
-  collar(model,-.012,.817,linen)
-  portrait(model,-.022,.881,1,'tall')
-  thread([-.062,.859,0],[-.112,.845,0],.005,wood)
+  collar(model,-.012,.804,linen)
+  portrait(model,-.021,.879,1.12,'tall')
+  thread([-.067,.854,0],[-.116,.843,0],.005,wood)
 }
 
 function sunlight(model,site,partner) {
   const { shape, limb, thread } = model
   const child = site.pose === 'child', fishing = site.pose === 'angler'
-  const bodice = child ? linen : fishing ? [112,52,46] : [145,62,48]
+  const bodice = child ? linen : fishing ? [112,52,46] : [119,67,57]
   const hem = child ? .207 : .041
   const waist = child ? .54 : fishing ? .551 : .456
   const shoulder = child ? .687 : fishing ? .805 : .661
@@ -257,7 +266,7 @@ function sunlight(model,site,partner) {
   y => y < waist+.024 ? (child ? [181,128,90] : plum) : bodice,7)
   collar(model,lean,shoulder+.032,linen)
   const head = shoulder+(child ? .158 : .108)
-  const size = child ? 1.86 : fishing ? 1.23 : 1.03
+  const size = child ? 1.75 : fishing ? 1.19 : 1.09
   if (child) limb([0,.716,0],[0,.819,0],.038,.041,skin)
   portrait(model,lean-.012,head,size,child ? 'child' : 'bonnet')
   if (fishing) {
@@ -275,12 +284,12 @@ function sunlight(model,site,partner) {
     model.oval(float,.011,.008,.011,bodice,.72)
   } else if (child) {
     const hand = model.local(partner('sunshade').position(linked))
-    arm(model,[0,.68,.078],[-.044,.73,.152],hand,linen,skin,skin,.043)
+    arm(model,[0,.68,.078],[-.045,.727,.141],hand,linen,skin,skin,.043)
     arm(model,[0,.68,-.078],[-.023,.52,-.141],[-.045,.379,-.15],linen,skin,skin,.043)
   } else {
-    arm(model,[0,.657,-.066],[-.037,.506,-.11],linked,bodice,site.color,skin)
+    arm(model,[0,.657,-.066],[-.014,.47,-.113],linked,bodice,site.color,skin)
     arm(model,[0,.657,.066],[-.041,.528,.117],redHandle,bodice,site.color,skin)
-    shade(model,redHandle,redTip,.18,.084,true)
+    shade(model,redHandle,redTip,.165,.076,true)
   }
 }
 

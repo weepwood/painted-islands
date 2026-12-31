@@ -3,7 +3,7 @@
 // and the Rhône is lit from the opposite quay. Keep this in object space.
 export const lightSlope = {
   starry: [.72, -.36],
-  garden: [-.63, .24],
+  garden: [-.79, .21],
   beacon: [-.66, .32],
   river: [-.24, -.71],
 }
@@ -56,7 +56,7 @@ export function bakeShadows(pieces, id, detail) {
       // only the higher canopy shadows with small shafts of daylight.
       if (id === 'garden' && layer === 3 && top[k] - y > 60) {
         const fleck = Math.sin(origin[i] * .19) * Math.cos(origin[i + 2] * .14)
-        shade *= .88 - .38 * fleck
+        shade *= .93 - .36 * fleck
       }
       // Leave some skylight in the blue channel and protect warm reflections.
       const weight = shade * (night && ink[j] > 170 && ink[j] > ink[j + 2] ? .35 : 1)

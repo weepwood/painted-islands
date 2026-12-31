@@ -1,5 +1,6 @@
 import { lightSlope } from '../lighting.js'
-import { sites } from './figures.js'
+import { sites, isAnimal } from './figures.js'
+import { lawn, seine } from './garden-light.js'
 import { clamp01, field, mix, tau, tint } from '../starry/terrain.js'
 
 const { abs, atan2, sin, cos, ceil, max, min, hypot } = Math
@@ -11,7 +12,8 @@ const { abs, atan2, sin, cos, ceil, max, min, hypot } = Math
 export const worlds = {
   garden: {
     id: 'garden', pitch: 0.51, lift: -19,
-    span: 1090, rise: s => max(810, 740 + 450 * s), centre: s => 138 - 73 * s,
+    // Envelope of the right-hand crown and opposite rock edge over yaw.
+    span: 1090, rise: s => 810 + 550*s - 210*s*s, centre: s => 171 - 137*s*s,
     shore: [[-25, 74], [0, 61], [8, 57], [11, 48], [16, 39], [22, 34], [31, 31], [42, 27], [58, 23], [68, 17]],
     stone: [58, 62, 41], sea: [112, 145, 157], soil: [108, 136, 61],
   },
@@ -84,6 +86,9 @@ export function terrain(scene) {
   const garden = id === 'garden', river = id === 'river'
   const shadows = sites(scene).map(({ x, z, h, pose }) => {
     const seated = pose === 'sit' || pose === 'seatedDress' || pose === 'picnic' || pose === 'recline'
+    if (isAnimal(pose)) {
+      return { x, z, width: h*.36, depth: h*.16, animal: true }
+    }
     const width = seated ? h * .43 : max(6, h * .123)
     return { x: seated ? x - width * .46 : x, z, width, depth: seated ? width * .59 : width * .83 }
   })
@@ -100,7 +105,8 @@ export function terrain(scene) {
       const dx = (x - spot.x) / spot.width
       const foot = clamp01(1 - (dx * dx + dz * dz) * .67)
       const cast = clamp01(1 - ((dx - 1.15) ** 2 * .19 + (dz + .23 * dx) ** 2))
-      shadow = max(shadow, .37 * foot + .19 * cast)
+      const strength = spot.animal ? .16*foot+.08*cast : .37*foot+.19*cast
+      shadow = max(shadow, strength)
     }
     return 1 - shadow
   }
@@ -130,6 +136,8 @@ export function terrain(scene) {
       // Wet sand darkens toward the sea, with reflected light under the pier.
       rgb = tint(rgb, 0.948 + 0.088 * clamp01((x - 90) / 65))
     }
+    if (garden && layer === 3) rgb = lawn(rgb,u,v,noise)
+    if (garden && water) rgb = seine(rgb,u,v,noise)
     if (outside > 0) layer = 15
     else if (layer === 3) rgb = tint(rgb, shade(x, z))
     const angle = river ? art.angle(u, v) : 0

@@ -80,8 +80,15 @@ void main(){
   }else if(uPiece==3 && uWork==1){
     float wind=sin(.93*time-.031*p.x+.024*p.z+sin(.078*p.z));
     float blade=smoothstep(.17,.44,color.g-color.b)*(.36+.64*a);
-    p.xz+=vec2(1.42,.6)*wind*blade;
-    color*=1.+.082*blade*wind;
+    // The cut between sunshine and shade stays on the ground. Small
+    // gaps in the canopy let warm light drift across the cool edge.
+    float leaf=sin(.083*p.x+.127*p.z+.64*time)+.62*sin(.18*p.x-.095*p.z-.48*time);
+    float pool=smoothstep(.95,1.58,leaf+.31*wind)*smoothstep(.24,.58,color.g);
+    float stalk=smoothstep(.28,.72,abs(fibre.y));
+    p.xz+=vec2(1.18,.51)*wind*max(blade,.76*stalk);
+    tangent.x+=stalk*.18*wind;
+    color*=1.+.064*blade*wind;
+    color+=pool*vec3(.143,.098,.036);
   }else if(uPiece==4){
     float glint=sin(1.92*time+.125*p.z+.01*p.x+1.5*sin(.041*p.x));
     p.y+=.67*sin(time*1.25+p.z*.11+p.x*.027)+.31*glint;
@@ -90,6 +97,14 @@ void main(){
     tangent.z+=.18*current;
     size.x*=1.+.12*glint;
     color+=vec3(.093,.107,.096)*smoothstep(.77,1.,glint)*smoothstep(.47,.95,a);
+    if(uWork==1){
+      // Grazing reflections travel across the Seine as the eye turns.
+      // Let a few short ridges catch the sun together, never the whole river.
+      float ripple=sin(.41*p.z+.05*p.x+2.13*time+uView.y*3.);
+      float crest=smoothstep(1.29,1.94,ripple+glint)*smoothstep(.42,.86,a);
+      color+=crest*vec3(.34,.30,.18);
+      size.x*=1.+.42*crest;
+    }
 #ifdef LAMP_COUNT
     // The reflected column lies between each quay light and the eye.
     // Project onto the horizontal viewing axes before the camera rotation.
@@ -247,7 +262,13 @@ void main(){
       color+=mix(vec3(.047,.015,-.071),vec3(.086,.041,-.105),sun)*(2.*a-1.);
       color+=vec3(.039,-.034,.045)*(2.*b-1.);
       color+=sun*(uWork==1 ? vec3(.042,.044,.017) : vec3(.008,.006,.012));
-      if(uWork==1 && uPiece==3)color.g+=.02*sun;
+#ifdef WATERSIDE
+      if(uWork==1){
+        // Reserve the cream highlights for open grass and reflected sky.
+        if(uPiece==7)color*=vec3(.98,.97,1.03);
+        if(uPiece==8)color*=vec3(.95,.94,.97);
+      }
+#endif
     }
   }
 #if defined(ORBITAL) && !defined(IMPORTED)

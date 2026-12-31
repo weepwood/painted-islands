@@ -1,96 +1,107 @@
-import { mix, tint } from '../starry/terrain.js'
-import { walkers } from './figures.js'
+import { clamp01, mix, tint } from '../starry/terrain.js'
+import { walkers, sites, isAnimal } from './figures.js'
+import { radius } from './terrain.js'
 import { boat } from './boats.js'
+import { meadow } from './garden-light.js'
 
-const { cos, sin, ceil, PI, max } = Math
+const { cos, sin, ceil, PI, max, hypot } = Math
 
-// Trunk centre, foot row, crown underside, radii, trunk radius and lean.
+// Trunk u, ground row, lower foliage row, horizontal radius, total
+// height above ground, trunk radius and lean. Tops extend past the frame.
 export const grove = [
-  [24.5, 34, 19, 83, 73, 4, -7],
-  [37.2, 32, 13, 74, 69, 3, 21],
-  [52.5, 38, 15, 83, 78, 5, -15],
-  [64, 35, 16, 69, 72, 6, -12],
-  [75.4, 37, 19, 85, 91, 5, 9],
-  [96, 50, 25, 94, 94, 8, -12],
-  [104, 65, 30, 72, 79, 8, 11],
-  [86, 29, 18, 79, 82, 4, 7],
+  [24.5, 34, 18.5, 70, 362, 3.5, -5],
+  [36.5, 32, 13, 63, 388, 3.2, 15],
+  [52.5, 38, 14.6, 78, 421, 4.8, -14],
+  [64, 35, 15.7, 66, 392, 5.8, -9],
+  [75.4, 37, 16.4, 82, 434, 5, 12],
+  [96, 50, 22.8, 99, 471, 8.3, -15],
+  [104, 65, 30, 86, 464, 9, 8],
+  [86, 29, 17.5, 69, 376, 4, 7],
+]
+
+export function tree(scene, [u, foot, bottom, rx, tall, trunk, lean]) {
+  const { art, groundZ, height, ring, line, detail, rand, mark } = scene
+  const x = art.X(u), z = groundZ(x, foot), h = height(x, z)
+  const low = art.Y(bottom,z) + 10
+  const ry = (h+tall-low)/2, centre = low+ry
+  const bark = [69,61,53]
+  const stem = y => x + lean*((y-h)/(centre-h))**2
+  // Keep every fork rooted in a continuous taper. The trunk disappears
+  // inside the lower third, freeing the denser sampling for the rim.
+  const step = Math.min(3.4, 1.85 * detail)
+  for (let y=h-2; y<low+.57*ry; y+=step) {
+    const f = (y-h)/(centre-h)
+    const r = trunk*(1.08-.49*f+.54*Math.exp(-f*22))
+    ring(7, stem(y), y, z, r, r, step, (p,c) => {
+      const a = art.U(p[0]), b = art.V(y,p[2])
+      const paint = art.layer(a,b)===7 && b>bottom ? art.rgb(a,b) : bark
+      return tint(mix(bark,paint,.58),.92-.31*c+.11*sin(2*p[2]+f*7))
+    })
+  }
+  for (let i=0; i<7; i++) {
+    const a = i*2.4+u, c = cos(a), s = sin(a)
+    const y = low-(low-h)*(.1+.27*rand())
+    const start = [stem(y),y,z]
+    const joint = [stem(low)+c*rx*.29,low+rx*(.04+.1*rand()),z+s*rx*.28]
+    const end = [stem(low)+c*rx*.67,low+rx*(.28+.26*rand()),z+s*rx*.56]
+    line(7,start,joint,trunk*1.29,bark)
+    line(7,joint,end,trunk*.84,tint(bark,1.12))
+    line(7,joint,[end[0]-rx*.21*s,end[1]+19,end[2]+rx*.21*c],trunk*.55,bark)
+    // Small irregular masses break up the skyline around the lower limbs.
+    const bunch = rx*(.20+.12*rand())
+    const rows = ceil(PI*bunch/(4.3*detail))
+    for (let j=0; j<=rows; j++) {
+      const b = PI*(j/rows-.5)
+      const r = bunch*cos(b)
+      ring(7,end[0],end[1]+bunch*sin(b),end[2],r,r,4.3*detail,
+        (p,east) => tint(art.pigment(7,art.U(p[0])+6*(rand()-.5),3+9*rand()),
+          .91+.17*sin(b)-.16*east+.11*rand()), t=>1+.117*sin(5*t+3*b))
+    }
+  }
+
+  // Spend strokes by distance along the meridian. The sunlit upper
+  // branches use broader marks than the lace of leaves over the walkers.
+  const spacing = detail*4.68
+  const rows = ceil(PI*hypot(ry,rx)*Math.SQRT1_2/spacing)
+  for (let row=0; row<=rows; row++) {
+    const b = PI*(row/rows-.5)
+    const r = max(.5,rx*cos(b)*(1-.11*sin(b)))
+    const y = centre+ry*sin(b)
+    const step = spacing*(.83+.27*clamp01((y-low)/ry))
+    ring(7,stem(Math.min(y,centre)),y,z,r,r*.86,step,(p,c,s) => {
+      const clump = cos(b)*(sin(8*c+5*s+4*b+u)+.49*cos(13*s-8*b))
+      p[1] += rx*.16*clump
+      p[0] += c*r*.057*clump
+      p[2] += s*r*.052*clump
+      const a = art.U(p[0]), v = art.V(p[1],p[2])
+      const local = v>0 && v<22 && art.layer(a,v)===7
+      const pigment = local ? art.rgb(a,v) : art.pigment(7,u+14*(rand()-.5),2+9*rand())
+      const light = 1.01+.23*sin(b)+cos(b)*(-.19*c+.09*s)+.14*clump+.16*(rand()-.5)
+      return tint(pigment,light)
+    }, a => 1+.077*sin(7*a+4*b)+.044*cos(13*a-9*b)+.03*rand())
+  }
+  for (let j=0; j<240/detail**2; j++) {
+    const a = x+rand()*51-4, b = z-.23*(a-x)+17*(rand()-.5)
+    const y = height(a,b)
+    if (y>0) mark(3,[a,y+.6,b],mix([50,66,61],[89,99,60],rand()),1.9*detail)
+  }
+}
+
+export const flotilla = [
+  [7.65, 27.8, 34, 3.5, -.09, 45], [2.4, 29.6, 45, 4, .15],
+  [17.6, 27.3, 51, 4, .12, 19], [21.35, 30.7, 34, 3.6, -.08, 17],
+  [30.15, 26.1, 44, 4.5, .08, 29],
 ]
 
 export function garden(scene) {
-  const { art, groundZ, height, ring, line, detail, rand, mark } = scene
-  for (const [u, foot, bottom, rx, ry, trunk, lean] of grove) {
-    const x = art.X(u), z = groundZ(x, foot), h = height(x, z)
-    const centre = art.Y(bottom, z) + ry + 9
-    const bark = [68, 67, 48]
-    // Thin trunks still need a closed cross section in side views.
-    const step = Math.min(3, 1.8 * detail)
-    for (let y = h - 2; y < centre; y += step) {
-      const f = (y - h) / (centre - h)
-      const r = trunk * (1.1 - 0.43 * f + 0.45 * Math.exp(-f * 16))
-      ring(7, x + lean * f ** 2, y, z, r, r, step, (p, c) => {
-        const a = art.U(p[0]), b = art.V(y, p[2])
-        return tint(art.layer(a, b) === 7 ? art.rgb(a, b) : bark, 0.93 - 0.25 * c)
-      })
-    }
-    // Fork below the crown. The root of each branch follows the same
-    // quadratic lean as the trunk, then splits into finer, rising twigs.
-    for (let i = 0; i < 7; i++) {
-      const a = i * 2.4 + u, c = cos(a), s = sin(a)
-      const y = centre - ry * (1.06 + .32 * rand())
-      const f = (y - h) / (centre - h)
-      const start = [x + lean * f ** 2, y, z]
-      const joint = [x + lean * f + c * rx * .32, centre - ry * .82, z + s * rx * .3]
-      const end = [x + lean + c * rx * .66, centre - ry * (.32 + .35 * rand()), z + s * rx * .56]
-      line(7, start, joint, trunk * 1.32, bark)
-      line(7, joint, end, trunk * .91, tint(bark, 1.15))
-      line(7, joint, [end[0] - rx * .26 * s, end[1] + 17, end[2] + rx * .26 * c], trunk * .57, bark)
-      // Outlying bunches overlap the fork tips and scallop the underside.
-      const bunch = rx * (.22 + .11 * rand())
-      for (let j = 0; j <= 12 / detail; j++) {
-        const b = PI * (j * detail / 12 - .5)
-        const r = bunch * cos(b)
-        ring(7, end[0], end[1] + bunch * sin(b), end[2], r, r, 4 * detail,
-          (p, east) => tint(art.pigment(7, u + 9 * (rand() - .5), 4 + 8 * rand()),
-            .86 + .16 * sin(b) - .12 * east + .12 * rand()))
-      }
-    }
-    // Lobed crowns, including the high and far sides. Use the tree's own
-    // palette even where it was occluded by a parasol in the reference.
-    const spacing = 3.7 * detail
-    const rows = ceil(PI * ry / spacing)
-    for (let row = 0; row <= rows; row++) {
-      const b = PI * (row / rows - 0.5)
-      const r = max(0.6, rx * cos(b))
-      const y = centre + ry * sin(b)
-      ring(7, x + lean, y, z, r, r * 0.84, spacing, (p, c, s) => {
-        // Stagger leaf masses above the forks, leaving cooler pockets
-        // between them. Fade the displacement out at both poles.
-        const clump = cos(b) * (sin(8*c + 5*s + 3*b + u) + .44*cos(13*s - 8*b))
-        const a = art.U(p[0]), v = art.V(p[1], p[2])
-        const pigment = v > 0 && v < 28 && art.layer(a, v) === 7
-          ? art.rgb(a, v) : art.pigment(7, u + 14 * (rand() - 0.5), 2 + 9 * rand())
-        // Displace after pigment lookup so the same reference pixels
-        // and random stream still feed all the figures and boats.
-        p[1] += ry * .115 * clump
-        p[0] += c * r * .065 * clump
-        p[2] += s * r * .054 * clump
-        const light = 1 + .31 * sin(b) + cos(b) * (-.24 * c + .09 * s) + .15 * clump + .18 * (rand() - .5)
-        return tint(pigment, light)
-      }, a => 1 + 0.072 * sin(7 * a + 4 * b) + 0.037 * cos(13 * a - 9 * b) + 0.035 * rand())
-    }
-    // Leave a small contact shadow even on the side hidden in the original.
-    for (let j = 0; j < 270 / detail ** 2; j++) {
-      const a = x + rand() * 51 - 4, b = z - .23 * (a - x) + 17 * (rand() - 0.5)
-      const y = height(a, b)
-      if (y > 0) mark(3, [a, y + 0.6, b], mix([59, 75, 51], [96, 109, 58], rand()), 1.9 * detail)
-    }
-  }
-  walkers(scene)
-  for (const args of [
-    [7.8, 24.3, 37, 4, -0.1, 35], [2.3, 29.3, 48, 6, 0.22],
-    [17.7, 26.9, 62, 4.8, 0.13, 18], [21.5, 31, 40, 4, -0.08, 18],
-    [30.2, 26.1, 49, 5.3, 0.08, 31],
-  ]) boat(scene, ...args)
+  const { art, height, ring, detail, rand } = scene
+  for (const plan of grove) tree(scene,plan)
+  const visitors = sites(scene)
+  const pets = visitors.filter(site => isAnimal(site.pose))
+  meadow(scene,(x,z) => hypot(x,z)+13 < radius(Math.atan2(z,x)) &&
+    pets.every(p => hypot(x-p.x,z-p.z) > p.h*.7))
+  walkers(scene,visitors)
+  for (const args of flotilla) boat(scene,...args)
 
   // A broken line of low trees on the opposite bank.
   const step = detail * 3.6

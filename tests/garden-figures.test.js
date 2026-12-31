@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { bakeShadows, lightSlope } from '../src/lighting.js'
 import { works } from '../src/paint.js'
 import { atlas } from '../src/worlds/atlas.js'
+import { grove, tree, flotilla } from '../src/worlds/garden.js'
+import { lawn, seine } from '../src/worlds/garden-light.js'
 import { geometry } from '../src/worlds/geometry.js'
 import { topography, worlds } from '../src/worlds/terrain.js'
 import { sites, walkers } from '../src/worlds/figures.js'
@@ -18,14 +20,15 @@ const ground = ([x,y,z]) => y-scene.height(x,z)
 // Keep the solid samples separate from thin props so a shaft can't
 // count as its own hand, or a fishing line as a foot on the bank.
 function sample(pose, detail) {
-  const site = people.find(p => p.pose === pose && p.h > 40)
+  const site = people.find(p => p.pose === pose && (pose !== 'sit' || p.h > 40))
   const points = [], lines = []
   let seed = 17
   const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const point = (_, p) => points.push(p)
   const line = (_, a, b) => lines.push({a, b, size: length(a,b)})
   walkers({ ...scene, ...geometry(point,rand,detail), point, line }, [site])
-  return { ...site, points, lines, longest: lines.reduce((a,b) => a.size>b.size ? a : b) }
+  const longest = lines.length ? lines.reduce((a,b) => a.size>b.size ? a : b) : null
+  return { ...site, points, lines, longest }
 }
 
 test('bowed ribs share a plane perpendicular to the inclined shaft, with sag only between ribs', () => {
@@ -124,5 +127,118 @@ test('the rebuilt figures cast toward the right on the existing sloped lawn in b
       if (ink[i]<ink[i+2] && ink[i+2]<180) cool++
     }
     assert.ok(cool>30, 'missing shadow under the red parasol at spacing '+detail)
+  }
+})
+
+// Undo the sitter's turn, retaining actual elevation above the uneven ground.
+function profile({ points, turn, facing, h, x, z }) {
+  const c = Math.cos(turn), s = Math.sin(turn)
+  return points.map(p => {
+    const u = -facing*(p[0]-x)/h, w = (p[2]-z)/h
+    return { u: c*u-s*w, w: s*u+c*w, v: ground(p)/h }
+  })
+}
+
+for (const detail of [1,1.62,2.4]) {
+  test('three animals have four supported feet and independent silhouettes at ' + detail, () => {
+    const dark = sample('sniff',detail), small = sample('dog',detail), monkey = sample('monkey',detail)
+    for (const pet of [dark,small,monkey]) {
+      const points = profile(pet)
+      assert.ok(points.every(p => p.v>=0))
+      for (const side of [-1,1]) {
+        for (const end of [-1,1]) {
+          const contact = points.filter(p => p.u*end>.035 && p.w*side>.06 && p.v<.016)
+          assert.ok(contact.length>=2, [pet.pose,side,end])
+        }
+      }
+    }
+    // Neither a lifted head nor a low tail may masquerade as a paw.
+    assert.equal(dark.lines.length+small.lines.length,0)
+    const p = profile(dark)
+    const nose = p.filter(q => q.u<-.46)
+    assert.ok(nose.length && Math.min(...nose.map(q => q.v))<.05)
+    assert.ok(p.some(q => q.u>.48 && q.v>.89))
+    assert.ok(!p.some(q => q.u>-.02 && q.u<.09 && q.v<.24), 'belly meets grass')
+    assert.ok(profile(small).some(q => q.u<-.53 && q.v>.75))
+    const x = dark.points.map(q => art.U(q[0]))
+    const y = dark.points.map(q => art.V(q[1],q[2]))
+    assert.ok(Math.min(...x)>37 && Math.min(...x)<38 && Math.max(...x)<50)
+    assert.ok(Math.min(...y)<67 && Math.max(...y)>86)
+    // Trace the slack cord, excluding it from the four contact tests.
+    assert.ok(monkey.points.some(q => length(q,monkey.lines[0].a)<3))
+    for (let i=1; i<monkey.lines.length; i++) {
+      assert.deepEqual(monkey.lines[i-1].b,monkey.lines[i].a)
+    }
+    assert.equal(overlaps(monkey,sample('gentleman',detail)).length,0)
+  })
+
+  test('crowns have height, a broad footprint and room for visitors at ' + detail, () => {
+    let seed = 17
+    const rand = () => (seed = (Math.imul(seed,1664525)+1013904223)>>>0)/4294967296
+    const man = people.find(p=>p.pose==='gentleman')
+    const spans = []
+    for (const plan of grove) {
+      const [u,row] = plan, x = art.X(u), z = scene.groundZ(x,row)
+      const floor = scene.height(x,z)
+      const points = []
+      const point = (layer,p) => { if (layer===7) points.push(p) }
+      tree({ ...scene, ...geometry(point,rand,detail), point },plan)
+      const axis = i => points.map(p => p[i])
+      const span = i => Math.max(...axis(i))-Math.min(...axis(i))
+      const height = Math.max(...axis(1))-floor
+      assert.ok(height>man.h*1.06 && height<man.h*1.49, u)
+      assert.ok(span(2)>span(0)*.68 && span(0)>man.h*.4)
+      assert.ok(points.some(p=>ground(p)<2 && Math.hypot(p[0]-x,p[2]-z)<15))
+      const branches = points.filter(p=>Math.hypot(p[0]-x,p[2]-z)>22)
+      const low = Math.max(...branches.map(p=>art.V(p[1],p[2])))
+      assert.ok(low<row-8 && low>row-39, [u,low])
+      spans.push(height)
+    }
+    assert.ok(spans[5]>spans[0]*1.2)
+  })
+}
+
+test('source-scale relationships survive depth inversion on the bank', () => {
+  const site = name => people.find(p=>p.pose===name)
+  const woman = site('parasol'), man = site('gentleman'), girl = site('child')
+  const relative = girl.h/(woman.h*.883)
+  assert.ok(relative>.21 && relative<.24)
+  assert.ok(Math.abs(woman.h*.883-man.h)<12)
+  assert.ok(woman.z>man.z+70 && man.z>girl.z && girl.z>site('walk').z)
+  assert.ok(site('sniff').z>site('seatedDress').z)
+  const [u,v,hull,,,sail] = flotilla[0]
+  assert.ok(hull/man.h>.09 && hull/man.h<.112 && sail/hull>1.2)
+  assert.ok(v>27 && v<29 && scene.height(art.X(u),scene.waterZ(v))===0)
+  assert.ok(Math.abs(art.V(sail,scene.waterZ(v))-18)<1)
+})
+
+test('the shadow crosses the meadow diagonally and cools towards the foreground', () => {
+  const grey = [118,118,118]
+  const left = lawn(grey,17,70,0), right = lawn(grey,64,70,0)
+  assert.ok(left[1]>left[2] && right[2]>right[0] && left[0]>right[0]+16)
+  assert.ok(lawn(grey,64,96,0)[1]<right[1])
+  const water = seine(grey,9,43,0)
+  assert.ok(water[2]>water[1] && water[1]>water[0])
+})
+
+test('the black dog casts on the sloping lawn beside its paws in both tiers', () => {
+  for (const detail of [1,2.4]) {
+    const pet = sample('sniff',detail)
+    const body = { id: 8, buffers: { origin: new Float32Array(pet.points.flat()) } }
+    const ground = []
+    for (const sign of [-1,1]) {
+      for (let dx=26; dx<=41; dx+=3) {
+        for (let dz=-6; dz<=6; dz+=3) {
+          const x = pet.x+dx*sign, z = pet.z+dz-11*sign
+          ground.push(x,scene.height(x,z),z)
+        }
+      }
+    }
+    const ink = new Uint8Array(ground.length/3*4).fill(155)
+    bakeShadows([body,{ id: 3, buffers: { origin: new Float32Array(ground), ink } }],'garden',detail)
+    const red = ink.filter((_,i)=>i%4===0)
+    const half = red.length/2
+    const mean = a => a.reduce((v,b)=>v+b,0)/a.length
+    assert.ok(mean(red.slice(0,half))>mean(red.slice(half))+5)
   }
 })
