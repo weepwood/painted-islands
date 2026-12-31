@@ -1,4 +1,5 @@
 import { buildImport, importBudget } from './import/world.js'
+import { decodeImage } from './loading.js'
 import { asset } from './assets.js'
 import * as THREE from 'three'
 import { mountainRings } from './starry/landscape.js'
@@ -143,13 +144,6 @@ function generator(seed) {
   return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296
 }
 
-async function load(url) {
-  const img = new Image()
-  img.src = url
-  await img.decode()
-  return img
-}
-
 function read(img, w, h, crop = [0, 0, 1, 1], smooth = true) {
   const canvas = document.createElement('canvas')
   canvas.width = w
@@ -280,11 +274,8 @@ export function landscapePieces(detail) {
   }))
 }
 
-async function starryIsland(work, samples) {
-  const [map, painting] = await Promise.all([
-    reference(work, 800),
-    load(asset('artworks/' + work.file + '.jpg')),
-  ])
+function starryIsland(work, samples, [painting, pigment, layers], profile) {
+  const map = reference(pigment, layers, 800)
   const original = read(painting, 1024, 810)
   const pixel = (buffer, k) => [buffer[4 * k], buffer[4 * k + 1], buffer[4 * k + 2]]
   const source = {
@@ -300,6 +291,7 @@ async function starryIsland(work, samples) {
       return this.ids[k] === layer ? this.pixel(k) : null
     },
   }
+  profile?.mark('sampleMs')
   const groups = {}
   const detail = samples < 600 ? 1.58 : 1
   const rand = generator(186906)
@@ -328,12 +320,7 @@ async function starryIsland(work, samples) {
   }
 }
 
-async function reference(work, samples) {
-  const base = 'reliefs/' + work.id
-  const [pigment, layers] = await Promise.all(
-    ['-pigment.jpg', '-layers.png'].map((s) => load(asset(base + s))),
-  )
-  const w = samples
+function reference(pigment, layers, w) {
   const rgba = read(pigment, w, w)
   const zone = read(layers, w, w, undefined, false)
   const ids = new Uint8Array(w * w)
@@ -350,12 +337,12 @@ function paintingPixels(image, work, longest) {
   return { w, h, aspect, rgba: read(image, w, h, work.crop) }
 }
 
-async function riversideIsland(work, samples) {
-  const image = await load(asset('artworks/' + work.file + '.jpg'))
+function riversideIsland(work, image, samples, profile) {
   const detail = samples < 600 ? 1.62 : 1
   const map = paintingPixels(image, work, Math.round(820 / detail))
   map.frame = work.frame
   if (!work.dots) map.angles = directions(map.rgba, map.w, map.h)
+  profile?.mark('sampleMs')
   const groups = {}
   const rand = generator(824819)
   // Reserve by surface. Touch sampling widens the marks and reduces the
@@ -385,10 +372,11 @@ async function riversideIsland(work, samples) {
   }
 }
 
-function importedIsland(work, image, samples) {
+function importedIsland(work, image, samples, profile) {
   const budget = samples < 600 ? importBudget.touch : importBudget.desktop
   const map = paintingPixels(image, work, budget.longest)
   map.angles = directions(map.rgba, map.w, map.h)
+  profile?.mark('sampleMs')
   const rand = generator(947153)
   const groups = {}
   const capacity = { 15: 17000, 18: 68000, 19: 78000, 20: 54000, 21: 33000, 22: 55000, 23: 43000 }
@@ -409,17 +397,28 @@ function importedIsland(work, image, samples) {
   }
 }
 
-export async function sample(work, flat, samples) {
-  if (work.id === 'starry' && !flat) return starryIsland(work, samples)
-  if (!flat && !work.url) return riversideIsland(work, samples)
-  const image = await load(work.url || asset('artworks/' + work.file + '.jpg'))
-  if (!flat) return importedIsland(work, image, samples)
+export async function sample(work, flat, samples, { retry, beforeSample, profile } = {}) {
+  const starry = work.id === 'starry' && !flat
+  const images = [decodeImage(work.url || asset('artworks/' + work.file + '.jpg'), '原画', retry)]
+  if (starry) images.push(
+    decodeImage(asset('reliefs/starry-pigment.jpg'), '颜料图', retry),
+    decodeImage(asset('reliefs/starry-layers.png'), '分层遮罩', retry),
+  )
+  const sources = await Promise.all(images)
+  profile?.mark('decodeMs')
+  if (beforeSample) await beforeSample()
+  profile?.mark('yieldMs')
+  if (starry) return starryIsland(work, samples, sources, profile)
+  const [image] = sources
+  if (!flat && !work.url) return riversideIsland(work, image, samples, profile)
+  if (!flat) return importedIsland(work, image, samples, profile)
   const { w, h, aspect, rgba } = paintingPixels(image, work, Math.round(samples * 0.85))
   const width = 690 * Math.min(1, aspect), height = width / aspect
   const cx = width / 2, cy = height / 2
   const step = 2 * cx / w
   const rnd = generator(824819)
   const angles = work.dots ? null : directions(rgba, w, h)
+  profile?.mark('sampleMs')
   const data = new Strokes(w * h)
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {

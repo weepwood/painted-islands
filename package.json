@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "bake": "node scripts/bake.mjs",
     "offline": "node scripts/offline.mjs",
+    "check:artifacts": "node scripts/check-artifacts.mjs",
     "test": "node --test tests/*.test.js",
     "quality": "node scripts/render/server.mjs quality",
     "depth": "node scripts/render/server.mjs depth",

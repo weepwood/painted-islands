@@ -13,7 +13,9 @@
   </head>
   <body>
     <main aria-label="Painted Islands 粒子画廊">
-      <div id="stage" aria-label="拖动旋转，滚轮或双指缩放，双击复位" role="img"></div>
+      <div id="stage" aria-label="拖动旋转，滚轮或双指缩放，双击复位" role="img">
+        <div id="still" hidden></div>
+      </div>
       <header>
         <div class="brand"><img src="./moon.svg" alt="" />Painted Islands</div>
         <div class="tools">
@@ -68,7 +70,7 @@
         <h1 id="title">The Starry Night</h1>
         <p id="credit"></p>
       </section>
-      <section class="modes" aria-label="粒子视图">
+      <section class="modes" id="particle-tools" aria-label="粒子视图">
         <button id="island" aria-pressed="true" title="浮岛视图 (V)">
           <svg viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5" /></svg>浮岛
         </button>
@@ -79,6 +81,10 @@
             <path d="m3 18 5-4 3 2 5-6 6 7" /></svg
           >原画
         </button>
+      </section>
+      <section class="modes" id="static-tools" aria-label="静态原画" hidden>
+        <span>静态原画</span>
+        <button id="restore">重试浮岛</button>
       </section>
       <nav aria-label="作品导航">
         <button id="home" hidden title="镜头复位 (R)" aria-label="镜头复位">
@@ -109,7 +115,14 @@
         aria-label="转场进度"
         title="拖动查看解体与重组，按空格继续"
       />
-      <div id="status" role="status">正在铺开笔触…</div>
+      <div id="waiting" role="status" hidden></div>
+      <div id="status" role="status" hidden></div>
+      <section id="recovery" aria-labelledby="problem" hidden>
+        <p id="problem" role="alert"></p>
+        <button id="retry" aria-describedby="problem">重试</button>
+        <button id="use-still">看静态原画</button>
+        <button id="stay">留在当前画作</button>
+      </section>
       <input type="file" accept="image/png,image/jpeg,image/webp" id="input" hidden />
       <dialog id="viewpoints" aria-labelledby="views-title" aria-describedby="view-current view-hint">
         <div class="drawer">

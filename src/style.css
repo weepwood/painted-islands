@@ -101,6 +101,8 @@ header,
 nav,
 .meta,
 .modes,
+#waiting,
+#recovery,
 #status {
   position: absolute;
   z-index: 2;
@@ -371,6 +373,8 @@ nav svg {
 #play[aria-pressed='true'] .tri {
   display: none;
 }
+#waiting,
+#recovery,
 #status {
   top: 50%;
   left: 50%;
@@ -385,6 +389,103 @@ nav svg {
   border: 1px solid rgb(var(--accent-rgb) / 0.32);
   background: linear-gradient(135deg, rgb(var(--panel-rgb) / 0.94), rgb(var(--panel-rgb) / 0.78));
   box-shadow: 0 12px 34px rgb(var(--panel-rgb) / 0.38);
+}
+#waiting,
+#recovery {
+  width: max-content;
+  max-width: calc(100% - 2 * var(--pad));
+  top: clamp(116px, 24%, 240px);
+  letter-spacing: 0.06em;
+}
+#waiting {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  will-change: opacity;
+}
+#waiting::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 11px 1px 0;
+  transform: rotate(45deg);
+  background: var(--accent);
+}
+#recovery {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 18px;
+  pointer-events: auto;
+  background: rgb(var(--panel-rgb) / 0.96);
+}
+#problem {
+  flex-basis: 100%;
+  line-height: 1.6;
+  margin-bottom: 4px;
+}
+#recovery button {
+  padding: 0 12px;
+  border-radius: 24px;
+  color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.11);
+}
+#retry {
+  font-weight: 600;
+}
+#stage.static,
+#stage.static:active {
+  cursor: default;
+}
+#stage.static canvas {
+  display: none;
+}
+#still,
+#still img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+#stage.static::after {
+  opacity: 0.8;
+}
+#static-tools {
+  font-size: 12px;
+  padding-left: 12px;
+  gap: 4px;
+  color: var(--ink);
+}
+#restore {
+  color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.12);
+}
+@media (max-width: 690px) {
+  #waiting,
+  #recovery {
+    top: max(138px, calc(env(safe-area-inset-top) + 118px));
+    translate: -50% 0;
+  }
+  #recovery {
+    gap: 4px;
+    font-size: 12px;
+    padding: 10px 6px;
+  }
+  #recovery button {
+    padding: 0 7px;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  #recovery,
+  #waiting {
+    top: 34%;
+    translate: -50% -50%;
+    max-width: 70%;
+  }
 }
 dialog {
   background: transparent;

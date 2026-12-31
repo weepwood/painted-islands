@@ -29,7 +29,6 @@ export class Stage {
     // Keep the final bloom copy pass from applying another sRGB curve.
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace
     this.canvas = this.renderer.domElement
-    host.appendChild(this.canvas)
     this.composer = new EffectComposer(this.renderer)
     this.paintPass = new RenderPass(this.scene, this.camera)
     this.composer.addPass(this.paintPass)
@@ -52,6 +51,7 @@ export class Stage {
     this.targetZoom = 1
     this.turning = false
     this.resize()
+    host.appendChild(this.canvas)
   }
   backdrop() {
     this.sky = {
@@ -257,12 +257,19 @@ export class Stage {
     this.motionIdle = 0
     this.dirty = true
   }
-  async prepare(work, flat) {
+  async prepare(work, flat, options = {}) {
+    const { profile, onLoad } = options
     const key = work.id + '-' + flat
-    if (this.cache.has(key)) return this.cache.get(key)
+    if (this.cache.has(key)) {
+      const scene = this.cache.get(key)
+      profile?.prepared(scene, true)
+      return scene
+    }
+    onLoad?.()
     // Release an inactive island before allocating a third set of buffers.
     this.releaseUnused(1)
-    const result = await sample(work, flat, this.samples)
+    const result = await sample(work, flat, this.samples, options)
+    profile?.mark('geometryMs')
     const group = new THREE.Group()
     group.name = work.title
     const extensions = []
@@ -315,6 +322,8 @@ export class Stage {
       key,
     }
     this.cache.set(key, set)
+    profile?.mark('materialsMs')
+    profile?.prepared(set, false)
     return set
   }
   releaseUnused(limit = 2) {

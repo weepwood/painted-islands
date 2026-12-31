@@ -210,7 +210,25 @@ test('Starry Night builds from the painting, pigments and labels without the arc
   const work = works.find(w => w.id === 'starry')
   const loads = canvas(t, work)
   const stage = Object.assign(Object.create(Stage.prototype), { samples: 540, cache: new Map() })
-  const scene = await stage.prepare(work, false)
+  const phases = []
+  const scene = await stage.prepare(work, false, {
+    onLoad: () => phases.push('loading'),
+    beforeSample: () => {
+      assert.equal(loads(), 3)
+      phases.push('paint')
+    },
+    profile: {
+      mark: phase => phases.push(phase),
+      prepared: (result, cached) => {
+        assert.equal(cached, false)
+        assert.equal(result.work, work)
+        phases.push('prepared')
+      },
+    },
+  })
+  assert.deepEqual(phases, [
+    'loading', 'decodeMs', 'paint', 'yieldMs', 'sampleMs', 'geometryMs', 'materialsMs', 'prepared',
+  ])
   assert.equal(loads(), 3)
   assert.ok(scene.orbital && scene.count > 0)
   assert.ok(scene.pieces.some(p => p.id === 13 && p.geometry.instanceCount > 0))

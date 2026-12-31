@@ -10,6 +10,8 @@
 
 ## 体验
 
+建景较慢时，页面会提示正在准备哪一幅画。遮罩、原图加载失败或无法启动 WebGL 2 时，可以重试、直接看静态原画或从画廊切换作品。重试仍失败会自动展示静态原画，内置 JPG 损坏时改用独立缩图。静态浏览保留切画、轮播、画廊和本地导入。点「重试浮岛」或按 **V** 可尝试恢复粒子视图。
+
 四座浮岛和本地导入都支持水平 360° 环绕。拖过《大碗岛》的阳伞，可以看见身后的游人、河岸和帆船。绕到《翁弗勒尔灯塔》的侧面，可以从木桩间望向海面。俯看《罗讷河上的星夜》，岸灯、平铺水面的金光、泊船和岸边的两个人各在不同距离。画作背面的景物按原作风格补绘。按 **V** 可以随时切回原画粒子。
 
 想看村庄背面的灯火，点 360° 旁的「视角」，选择「背坡灯火」，也可以直接按 **3**。选取会停止自动环绕和轮播，恢复默认的沉浸取景，之后仍可拖动和缩放。只想看看预览时，按 Escape 或点面板外即可返回，原来的播放状态会保留。
@@ -47,7 +49,7 @@
 
 ## 本地运行
 
-使用 Node.js 24 和 npm。浏览器需要支持 WebGL 2。图像、遮罩和字体随项目提供，无需 API 密钥或原始视频。
+使用 Node.js 24 和 npm。粒子视图需要 WebGL 2。图像、遮罩和字体随项目提供，无需 API 密钥或原始视频。
 
 ```sh
 git clone https://github.com/weepwood/painted-islands.git
@@ -58,7 +60,9 @@ npm run dev
 
 在浏览器里打开终端显示的本地地址。执行 `npm test` 检查分层、三维结构和镜头行为，`npm run build` 生成静态站点，`npm run preview` 预览构建结果。
 
-`npm run offline` 会在本地生成内嵌资源的 `outputs/Painted-Islands.html`。执行 `npm run depth` 并按终端提示打开本地导出页，可重新渲染四幅画各五个机位并查看测量结果。执行 `npm run quality` 可按新机位导出 36 张环绕图和 28 张切画帧。静帧、视频和离线文件按需生成，详见[导出指南](docs/rendering.md#静帧视频与离线导出)。
+`npm run offline` 会在本地生成内嵌资源的 `outputs/Painted-Islands.html`。构建两种版本后，运行 `npm run check:artifacts` 检查离线引用、内嵌资源和体积预算。在站点地址或离线 HTML 路径后加 `?profile=1`，打开控制台查看每次建景及首次绘制提交的分段耗时。
+
+执行 `npm run depth` 并按终端提示打开本地导出页，可重新渲染四幅画各五个机位并查看测量结果。执行 `npm run quality` 可按新机位导出 36 张环绕图和 28 张切画帧。静帧、视频和离线文件按需生成，详见[导出指南](docs/rendering.md#静帧视频与离线导出)。
 
 ## 项目结构
 
@@ -71,6 +75,7 @@ npm run dev
 | [src/worlds/](src/worlds/) | 三座河海浮岛的地形、水面、建筑、树木、人物、船和穹顶 |
 | [src/](src/) | 笔触采样、着色器、镜头、后期、音效及交互 |
 | [public/artworks/](public/artworks/) | 四幅画的本地图片 |
+| [public/fallback/](public/fallback/) | 原图损坏时使用的四幅独立缩图 |
 | [public/reliefs/](public/reliefs/) | 浮岛的取色图、分层遮罩和深度图 |
 | [scripts/](scripts/) | 生成分层、离线打包和逐帧渲染工具 |
 | [tests/](tests/) | Node.js 自动化测试 |

@@ -1,7 +1,8 @@
 import { advance, durations, pulseAt, redirect, reducedDuration, transitionFor } from './motion/timeline.js'
 import { galleryBytes, localArtwork } from './import/local.js'
 import { localPreview } from './import/preview.js'
-import { asset } from './assets.js'
+import { artworkImage, ArtworkError, allowHintPaint, loadingHint, staticPainting } from './loading.js'
+import { sceneProfile } from './profile.js'
 import './style.css'
 import { Stage } from './stage.js'
 import { orbitPeriod } from './starry/model.js'
@@ -15,7 +16,10 @@ const stageElement = byId('stage'),
   message = byId('status')
 const two = (n) => String(n).padStart(2, '0')
 const reduced = matchMedia('(prefers-reduced-motion:reduce)').matches
-const sleepFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+const profiling = new URLSearchParams(location.search).get('profile') === '1'
+const hint = loadingHint(byId('waiting'), reduced)
+const still = byId('still')
+const recovery = byId('recovery')
 const sound = new Sound()
 const seek = byId('seek')
 const orbit = byId('orbit')
@@ -23,10 +27,12 @@ const orbitTools = byId('orbit-tools')
 const viewpoints = byId('viewpoints')
 const viewButtons = [...viewpoints.querySelectorAll('[data-yaw]')]
 const dwell = 11
-let stage,
-  index = 0,
+// Keep one renderer across retries. Only expose it to controls after a
+// successful first draw, and detach the controls while showing a still.
+let engine, stage, failure, firstFrame
+let index = 0,
   flat = false,
-  busy = true,
+  busy = false,
   transition,
   playing = false,
   paused = false
@@ -66,11 +72,14 @@ function applyTheme(from, to = from, amount = 1) {
 const idleDelay = 4200
 function wakeControls() {
   stage?.noteInteraction()
+  showControls()
+}
+function showControls() {
   mainElement.classList.remove('ui-idle')
   clearTimeout(idleTimer)
-  if (!reduced && !dialog.open && !viewpoints.open)
+  if (!reduced && !dialog.open && !viewpoints.open && !failure && !busy)
     idleTimer = setTimeout(() => {
-      if (!dialog.open && !viewpoints.open && !mainElement.querySelector(':focus-visible'))
+      if (!dialog.open && !viewpoints.open && !failure && !busy && !mainElement.querySelector(':focus-visible'))
         mainElement.classList.add('ui-idle')
     }, idleDelay)
 }
@@ -114,6 +123,7 @@ function label(i, plane, animate = true, theme = true) {
   selectMode(plane)
   stageElement.setAttribute(
     'aria-label',
+    !still.hidden ? work.zh + '，静态原画' :
     work.zh + (plane ? '，原画粒子' : '，粒子浮岛') + '。拖动旋转，滚轮放大后拖动平移，双击复位',
   )
 }
@@ -124,7 +134,7 @@ function playState() {
   byId('play').title = byId('play').getAttribute('aria-label') + ' (空格)'
 }
 function toggleOrbit() {
-  if (!stage.canOrbit) return
+  if (!stage?.canOrbit) return
   stage.turning = !stage.turning
   if (stage.turning) {
     playing = false
@@ -133,7 +143,7 @@ function toggleOrbit() {
   }
 }
 function orbitState(dt, halted) {
-  const hidden = busy || !stage.canOrbit
+  const hidden = busy || !stage?.canOrbit
   if (orbitTools.hidden !== hidden) orbitTools.hidden = hidden
   if (hidden) return
   if (!halted && stage.turning) stage.aim.x += (dt * 2 * Math.PI) / orbitPeriod
@@ -149,7 +159,7 @@ function orbitState(dt, halted) {
 }
 function showViews() {
   wakeControls()
-  if (busy || !stage.canOrbit || dialog.open) return
+  if (busy || !stage?.canOrbit || dialog.open) return
   const degrees = stage.yawDegrees
   byId('view-angle').textContent = degrees + '°'
   for (const [i, button] of viewButtons.entries()) {
@@ -172,7 +182,7 @@ function showViews() {
   viewpoints.showModal()
 }
 function chooseView(button) {
-  if (busy || !stage.canOrbit || dialog.open) return
+  if (busy || !stage?.canOrbit || dialog.open) return
   if (viewpoints.open) viewpoints.close()
   stage.frameOrbit((Number(button.dataset.yaw) * Math.PI) / 180, reduced)
   playing = false
@@ -180,7 +190,8 @@ function chooseView(button) {
   playState()
 }
 function togglePlay() {
-  stage.turning = false
+  if (byId('play').disabled) return
+  if (stage) stage.turning = false
   if (transition || paused) paused = !paused
   else if (playing) {
     playing = false
@@ -193,60 +204,164 @@ function togglePlay() {
   playState()
 }
 
-async function change(i, plane = flat) {
-  if (!stage?.current) return
-  // A local image can finish decoding while the view picker is open.
+function clearFailure() {
+  failure = null
+  recovery.hidden = true
+}
+
+function reportFailure(target, reason) {
+  hint.hide()
+  failure = target
+  playing = paused = false
+  playState()
+  byId('problem').textContent = '《' + works[target.i].zh + '》' + reason + '，可重试或切换画作。'
+  byId('stay').hidden = !stage && still.hidden
+  byId('use-still').hidden = !still.hidden
+  recovery.hidden = false
+  if (!dialog.open && !viewpoints.open) byId('retry').focus({ preventScroll: true })
+}
+
+function selectCurrent(target, image) {
+  index = target.i
+  flat = target.flat
+  stage = image ? null : engine
+  still.replaceChildren(...(image ? [image] : []))
+  still.hidden = !image
+  stageElement.classList.toggle('static', !!image)
+  stageElement.classList.remove('detail')
+  byId('home').hidden = true
+  byId('play').disabled = false
+  byId('particle-tools').hidden = !!image
+  byId('static-tools').hidden = !image
+  byId('restore').textContent = flat ? '重试粒子' : '重试浮岛'
+  label(index, flat, false)
+  rest = 0
+  playState()
+  hint.finish()
+}
+
+function beginTransition(target, next, profile, retry) {
+  const family = transitionFor(stage.current, next)
+  stage.transition(next, family)
+  transition = {
+    ...target, family, progress: 0,
+    duration: reduced ? reducedDuration : durations[family],
+    direction: 1, pending: null, labelled: false,
+  }
+  firstFrame = { profile, target, retry }
+  mainElement.dataset.transitionFamily = String(family)
+  seek.hidden = false
+  setProgress(0)
+  selectMode(target.flat)
+  playState()
+  rest = 0
+}
+
+function drawFirst(profile, dt = 0, progress = 0) {
+  const draw = () => engine.draw(reduced ? 0 : elapsed, dt, progress, pulse)
+  if (profile) profile.draw(engine.renderer, draw)
+  else draw()
+}
+
+async function prepareParticles(target, retry) {
+  const { i, flat } = target
+  const work = works[i]
+  const title = work.url ? work.title : work.zh
+  if (!engine) {
+    hint.show(title, '准备画布')
+    await allowHintPaint()
+    if (queued) return
+    engine = createStage()
+  }
+  const profile = profiling ? sceneProfile(work, flat, engine.samples) : null
+  const scene = await engine.prepare(work, flat, {
+    retry, profile,
+    onLoad: () => hint.show(title, '读取画作'),
+    async beforeSample() {
+      if (!queued) {
+        hint.show(title, flat ? '铺开笔触' : '塑造浮岛')
+        await allowHintPaint()
+      }
+      if (queued) throw new Error('已改选画作')
+    },
+  })
+  if (queued) return
+  if (stage) beginTransition(target, scene, profile, retry)
+  else {
+    engine.setCurrent(scene)
+    if (!still.hidden) engine.frameOrbit(0, true)
+    drawFirst(profile)
+    selectCurrent(target)
+  }
+}
+
+async function change(i, plane = flat, options = {}) {
   if (viewpoints.open) viewpoints.close()
   if (busy) {
-    queued = { i, flat: plane }
+    queued = loading.i === i && loading.flat === plane ? null : { i, flat: plane, options }
+    if (queued) hint.show(works[i].url ? works[i].title : works[i].zh, '准备画作')
     return
   }
   if (transition) {
     Object.assign(transition, redirect(transition, { i: index, flat }, i, plane))
+    if (!firstFrame && !transition.pending) hint.finish()
     paused = false
     selectMode(destination().flat)
     playState()
     return
   }
-  if (index === i && flat === plane) {
+  const target = { i, flat: plane }
+  const retry = options.retry || (failure?.i === i && failure.flat === plane)
+  const staticOnly = options.staticOnly ?? !still.hidden
+  clearFailure()
+  if (stage && index === i && flat === plane && !staticOnly) {
+    hint.hide()
     stage.reset()
     return
   }
   busy = true
-  loading = { i, flat: plane }
+  loading = target
   paused = false
+  notice('')
+  showControls()
+  stageElement.setAttribute('aria-busy', 'true')
   try {
-    const next = await stage.prepare(works[i], plane)
-    const family = transitionFor(stage.current, next)
-    transition = {
-      i,
-      flat: plane,
-      family,
-      progress: 0,
-      duration: reduced ? reducedDuration : durations[family],
-      direction: 1,
-      pending: null,
-      labelled: false,
+    if (!staticOnly) {
+      try {
+        await prepareParticles(target, retry)
+        return
+      } catch (error) {
+        if (queued) return
+        const reason = error instanceof ArtworkError ? error.message :
+          engine ? '粒子场景无法显示' : '无法启动 WebGL 2'
+        if (!retry) return reportFailure(target, reason)
+        if (!still.hidden) {
+          hint.hide()
+          return notice(reason + '，继续展示静态原画', 3200)
+        }
+      }
     }
-    mainElement.dataset.transitionFamily = String(family)
-    stage.transition(next, family)
-    seek.hidden = false
-    setProgress(0)
-    selectMode(plane)
-    playState()
-    rest = 0
+    const work = works[i]
+    hint.show(work.url ? work.title : work.zh, '展开原画')
+    const image = await staticPainting(work)
+    if (!queued) {
+      selectCurrent(target, image)
+      if (!staticOnly) notice('重试未成功，已切换到静态原画', 3200)
+    }
   } catch (error) {
-    console.error(error)
-    notice('这幅画加载失败，请重试', 3200)
-    playing = false
-    playState()
+    if (!queued) reportFailure(target, error.message)
   } finally {
     loading = null
     busy = false
     if (queued) {
       const pending = queued
       queued = null
-      change(pending.i, pending.flat)
+      hint.hide()
+      stageElement.setAttribute('aria-busy', 'false')
+      change(pending.i, pending.flat, pending.options)
+    } else if (!firstFrame) {
+      stageElement.setAttribute('aria-busy', 'false')
+      showControls()
     }
   }
 }
@@ -255,7 +370,7 @@ function selectMode(plane) {
   byId('island').setAttribute('aria-pressed', !plane)
 }
 function destination() {
-  return queued ?? loading ?? transition?.pending ?? (transition?.direction === 1 ? transition : { i: index, flat })
+  return queued ?? loading ?? failure ?? transition?.pending ?? (transition?.direction === 1 ? transition : { i: index, flat })
 }
 function finish() {
   const { direction, pending } = transition
@@ -266,6 +381,11 @@ function finish() {
   } else {
     stage.setCurrent(stage.current)
   }
+  if (firstFrame) {
+    firstFrame = null
+    stageElement.setAttribute('aria-busy', 'false')
+  }
+  if (!pending) hint.finish()
   transition = null
   delete mainElement.dataset.transitionFamily
   label(index, flat, false)
@@ -303,7 +423,7 @@ function render(now) {
   const halted = paused || obscured
   orbitState(dt, halted)
   if (!halted) {
-    if (!transition) elapsed += dt
+    if (stage && !transition) elapsed += dt
     pulse = 0
     if (transition) {
       setProgress(advance(transition, dt))
@@ -319,9 +439,29 @@ function render(now) {
     return
   }
   byId('play').style.setProperty('--progress', 1 - (transition ? progress : playing ? rest / dwell : 0))
+  if (!stage) {
+    requestAnimationFrame(render)
+    return
+  }
   byId('home').hidden = stage.targetZoom === 1 && stage.aim.lengthSq() < 0.001
   stageElement.classList.toggle('detail', stage.targetZoom > 1.12)
-  if ((!paused && !reduced) || stage.dirty || !stage.cameraSettled)
+  if (firstFrame) {
+    const { profile, target, retry } = firstFrame
+    firstFrame = null
+    try {
+      drawFirst(profile, dt, progress)
+      stageElement.setAttribute('aria-busy', 'false')
+      if (!transition.pending) hint.finish()
+    } catch {
+      stageElement.setAttribute('aria-busy', 'false')
+      transition.direction = -1
+      transition.pending = null
+      finish()
+      if (retry) change(target.i, target.flat, { staticOnly: true })
+      else reportFailure(target, '粒子场景无法显示')
+    }
+    showControls()
+  } else if ((!paused && !reduced) || stage.dirty || !stage.cameraSettled)
     stage.draw(reduced ? 0 : elapsed, dt, progress, pulse)
   requestAnimationFrame(render)
 }
@@ -335,10 +475,7 @@ function browse() {
     button.setAttribute('aria-current', i === destination().i)
     const preview = document.createElement('div')
     preview.className = 'preview'
-    const image = new Image()
-    image.alt = ''
-    image.loading = 'lazy'
-    image.src = work.url || asset('artworks/' + work.file + '.jpg')
+    const image = artworkImage(work)
     if (work.id === 'garden') preview.style.setProperty('--crop', 1.25)
     preview.append(image)
     const title = document.createElement('strong'),
@@ -360,15 +497,17 @@ let importing = false
 async function importFile(file) {
   if (!file || importing) return
   importing = true
-  notice('正在生成三维笔触…')
+  notice('')
+  hint.show('本地画作', '读取图片')
   try {
     const custom = await localArtwork(file, 'local-' + works.length, galleryBytes - importedBytes)
     importedBytes += custom.bytes
     works.push(custom)
     byId('total').textContent = two(works.length)
-    notice('')
+    hint.show(custom.title, still.hidden ? '准备笔触' : '展开原画')
     await change(works.length - 1, false)
   } catch (error) {
+    hint.hide()
     notice(error.message, 3200)
   } finally {
     importing = false
@@ -377,6 +516,15 @@ async function importFile(file) {
 
 function bind() {
   wakeControls()
+  byId('play').disabled = true
+  byId('retry').onclick = () => change(failure.i, failure.flat, { retry: true })
+  byId('use-still').onclick = () => change(failure.i, failure.flat, { staticOnly: true })
+  byId('restore').onclick = () => change(index, flat, { staticOnly: false, retry: true })
+  byId('stay').onclick = () => {
+    clearFailure()
+    byId('all').focus()
+    wakeControls()
+  }
   orbit.onclick = toggleOrbit
   byId('views').onclick = showViews
   byId('close-views').onclick = () => viewpoints.close()
@@ -397,7 +545,7 @@ function bind() {
   byId('play').onclick = togglePlay
   byId('island').onclick = () => change(destination().i, false)
   byId('painting').onclick = () => change(destination().i, true)
-  byId('home').onclick = () => stage.reset()
+  byId('home').onclick = () => stage?.reset()
   byId('all').onclick = browse
   byId('close').onclick = () => dialog.close()
   dialog.onclose = wakeControls
@@ -441,19 +589,22 @@ function bind() {
     if (viewpoints.open) return
     if (e.target === seek && e.key.startsWith('Arrow')) return
     if (e.key.toLowerCase() === 'o') toggleOrbit()
-    if (e.key.toLowerCase() === 'a') stage.turn(-Math.PI / (e.shiftKey ? 2 : 12))
-    if (e.key.toLowerCase() === 'd') stage.turn(Math.PI / (e.shiftKey ? 2 : 12))
+    if (e.key.toLowerCase() === 'a') stage?.turn(-Math.PI / (e.shiftKey ? 2 : 12))
+    if (e.key.toLowerCase() === 'd') stage?.turn(Math.PI / (e.shiftKey ? 2 : 12))
     if (e.key === 'ArrowRight') move(1)
     if (e.key === 'ArrowLeft') move(-1)
     if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault()
       togglePlay()
     }
-    if (e.key.toLowerCase() === 'v') change(destination().i, !destination().flat)
-    if (e.key.toLowerCase() === 'r' || e.key === 'Escape') stage.reset()
+    if (e.key.toLowerCase() === 'v') {
+      if (still.hidden) change(destination().i, !destination().flat)
+      else byId('restore').click()
+    }
+    if (e.key.toLowerCase() === 'r' || e.key === 'Escape') stage?.reset()
     if (e.key.toLowerCase() === 'g') browse()
   }
-  window.addEventListener('resize', () => stage.resize())
+  window.addEventListener('resize', () => engine?.resize())
   document.addEventListener('fullscreenchange', () => {
     const note = document.fullscreenElement ? '退出全屏' : '进入全屏'
     byId('full').title = note
@@ -463,12 +614,12 @@ function bind() {
     lastTime = performance.now()
     if (document.hidden) sound.update(0, true)
   })
-  stageElement.ondblclick = () => stage.reset()
+  stageElement.ondblclick = () => stage?.reset()
   stageElement.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault()
-      stage.zoomAt(Math.exp(-e.deltaY * 0.0014), e.clientX, e.clientY)
+      stage?.zoomAt(Math.exp(-e.deltaY * 0.0014), e.clientX, e.clientY)
     },
     { passive: false },
   )
@@ -496,13 +647,16 @@ function bind() {
     fingers.set(e.pointerId, e)
     if (before) {
       const [a, b] = fingers.values()
-      stage.zoomAt(distance() / before, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2)
-    } else stage.drag(e.clientX - last.clientX, e.clientY - last.clientY, e.shiftKey)
+      stage?.zoomAt(distance() / before, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2)
+    } else stage?.drag(e.clientX - last.clientX, e.clientY - last.clientY, e.shiftKey)
   }
   stageElement.onlostpointercapture =
     stageElement.onpointercancel =
     stageElement.onpointerup =
       (e) => fingers.delete(e.pointerId)
+}
+function createStage() {
+  const stage = new Stage(stageElement)
   stage.canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault()
     notice('正在恢复图形上下文…')
@@ -512,21 +666,10 @@ function bind() {
     stage.dirty = true
     notice('')
   })
+  return stage
 }
-async function boot() {
-  label(index, flat, false)
-  await sleepFrame()
-  try {
-    stage = new Stage(stageElement)
-    stage.setCurrent(await stage.prepare(works[0], false))
-    stage.draw(0, 0, 0, 0)
-    notice('')
-    busy = false
-    bind()
-    requestAnimationFrame(render)
-  } catch (error) {
-    console.error(error)
-    notice(stage ? '画作资源加载失败，请刷新重试' : '无法启动 WebGL 2，请检查浏览器硬件加速设置')
-  }
-}
-boot()
+
+label(index, flat, false)
+bind()
+requestAnimationFrame(render)
+change(index)
