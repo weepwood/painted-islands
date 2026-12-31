@@ -39,8 +39,8 @@ test('cover fills both dimensions through the breathing cycle and the limits of 
 })
 
 test('cropping keeps the main motifs visible and the focus within the painting', () => {
-  // Church spire, group of figures, lantern and boat in local coordinates.
-  const motifs = [[-115, 12], [9, -5], [15, 175], [-50, -61]]
+  // Church spire, parasol couple, lantern and boat in local coordinates.
+  const motifs = [[-69, 16], [214, 44], [-31, 222], [25, -112]]
   const front = new Vector4(1, 0, Math.cos(0.448), Math.sin(0.448))
   for (const [i, picture] of pictures.entries()) {
     for (const [w, h] of sizes) {

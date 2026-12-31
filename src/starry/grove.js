@@ -4,10 +4,10 @@ const { sin, cos, ceil, sqrt, pow } = Math
 // x, z, height, radius, lateral sweep. The tallest tree has three
 // distinct secondary leaders, rooted close to the basilica's lower lane.
 export const trees = [
-  [-166, 116, 337, 17, -44],
-  [-184, 105, 146, 9, -18],
-  [-155, 128, 197, 10, 9],
-  [-211, 75, 142, 16, -9],
+  [-166, 116, 386, 24, -54],
+  [-184, 105, 198, 14, -24],
+  [-155, 128, 226, 14, 9],
+  [-211, 75, 166, 19, -9],
   [-72, 228, 107, 11, -12],
   [92, 35, 107, 10, 10],
   [154, 21, 96, 9, -1],
@@ -24,6 +24,10 @@ export const trees = [
 
 function cypress(scene, [x, z, h, r, lean], id) {
   const { point, detail, rand, shade } = scene
+  // Hold the foreground group together as one dark olive silhouette.
+  const foliage = (rgb, light) => id < 4
+    ? [rgb[0] * light * 0.94, rgb[1] * light * 0.73, rgb[2] * light * 0.61]
+    : tint(rgb, light)
   const ground = height(x, z)
   const phase = id * 2.17
   // Wrap colours from the cypress on the canvas around each crown.
@@ -72,7 +76,7 @@ function cypress(scene, [x, z, h, r, lean], id) {
       if (rand() < 0.075) color = mix(color, [109, 124, 76], light * 0.55)
       if (cos(a + 0.65) > 0.68 && rand() < 0.19) color = mix(color, [47, 97, 127], 0.58)
       const size = 0.76 + rand() * 0.4
-      point(7, p, tint(color, 0.82 + 0.29 * rand()), dir, step * size * (4.5 + rand() * 3), 2.59 * step)
+      point(7, p, foliage(color, 0.82 + 0.29 * rand()), dir, step * size * (4.5 + rand() * 3), 2.59 * step)
     }
   }
   // The twisting peripheral sprays give the silhouette a brush-cut edge.
@@ -93,7 +97,7 @@ function cypress(scene, [x, z, h, r, lean], id) {
       point(
         7,
         p,
-        tint(mix(color, bark(phi, t + u * length), 0.25), 0.82 + rand() * 0.36),
+        foliage(mix(color, bark(phi, t + u * length), 0.25), 0.82 + rand() * 0.36),
         [lean / h - 0.18 * sin(phi), 1, 0.27 * cos(phi)],
         (6 + rand() * 5) * detail,
         (2.8 - u) * detail,
@@ -132,9 +136,9 @@ export function grove(scene) {
     [-224, 24, 16],
     [-214, -14, 24],
     [-192, -43, 18],
-    [-29, 62, 21],
-    [-49, 73, 13],
-    [-40, 91, 19],
+    [-76, 34, 21],
+    [-96, 45, 13],
+    [-87, 63, 19],
     [119, -53, 25],
     [112, -81, 19],
     [80, -94, 23],

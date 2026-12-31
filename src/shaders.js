@@ -3,7 +3,7 @@ import { nocturneMotion, ribbonMotion } from './motion/nocturne.js'
 
 export const brushVertex = /* glsl */ `
 uniform float uTime, uPhase, uFit, uPulse, uZoom, uSpace;
-uniform vec2 uFocus;
+uniform vec2 uFocus, uReliefExtent;
 uniform int uPiece, uWork, uFamily, uRole, uDotted;
 attribute vec3 origin;
 attribute vec4 ink;
@@ -47,6 +47,14 @@ void main(){
     if(visibility<.015){ gl_Position=vec4(2.,2.,0.,1.);return; }
     alpha*=visibility;
     size*=.62+.38*visibility;
+    // Bend the upper star belt down into the wide front view. Keep
+    // bristle axes aligned with the projected curves of the sky.
+    p.x*=1.065;
+    tangent.x*=1.065;
+    if(p.y>100.){
+      p.y-=.31*(p.y-100.);
+      tangent.y*=.69;
+    }
     p.y+=12.+(uView.w-.433)*92.;
     p.z-=340.;
   }else{
@@ -74,12 +82,12 @@ void main(){
   }else if(uPiece==11){
     // Revolving beam on its own axis, anchored at the lantern.
     float theta=time*.82+2.86;
-    float distanceToLamp=p.x-15.;
+    float distanceToLamp=p.x+31.;
     float spread=distanceToLamp/270.;
-    p.x=15.+cos(theta)*distanceToLamp;
+    p.x=-31.+cos(theta)*distanceToLamp;
     p.z+=distanceToLamp*sin(theta);
     p.y+=sin(time*1.9+17.*a)*spread*4.-sin(theta)*distanceToLamp*.25;
-    alpha=(1.-spread*.88)*(.69+.28*wave);
+    alpha=(1.-spread*.88)*(.42+.18*wave);
     glow=.46;
   }else if(uPiece!=12){
     if(uPiece==13){
@@ -106,17 +114,20 @@ void main(){
     if(uPiece==7&&uWork==1){
       p.x+=sin(time*1.09+p.x*.022)*smoothstep(0.,170.,p.y)*2.4;
     }
-    if(uPiece==2&&uWork==2)p.x+=12.*sin(time*.32+p.x*.005);
+    if(uPiece==2&&uWork==2)p.x+=1.5*sin(time*.32+p.x*.005);
     if(uPiece==7&&uWork==0) {
       float height=smoothstep(-65.,200.,p.y);
       p.x+=height*(1.9*sin(.78*time+.018*p.y)+1.2*sin(1.32*time+.04*p.x));
       angle+=.024*height*sin(.86*time+.016*p.y);
     }
-    if(uWork==0&&uPiece==6)color*=vec3(.84,.95,1.1);
+    if(uWork==0 && (uPiece==3 || uPiece==6)){
+      color*=mix(vec3(.86,.82,.81),vec3(.98,.96,.89),warm);
+    }
     if(uPiece<=2&&uWork==0){
       float h=sin(time*.8+p.x*.025+p.y*.023);
       p.xy+=vec2(cos(angle),sin(angle))*h*1.05;
       color*=1.+h*.03;
+      color+=vec3(.038,.023,.002)*smoothstep(.15,.56,color.g);
     }
     if(uPiece==10||(uPiece==6&&uWork==0)||uWork==3){
       float flicker=.5+.5*sin(time*1.9+p.x*.049+p.y*.018);
@@ -124,15 +135,35 @@ void main(){
       if(uPiece==10){
         float hot=smoothstep(.80,.98,color.r);
         glow+=.12*hot*flicker;
-        if(uWork==0)color*=vec3(1.,.972,.92);
+        if(uWork==0){
+          color*=vec3(1.,.983,.92);
+          glow*=.32;
+        }
       }
       if(uPiece==10)size*=1.+.09*flicker;
     }
     if(uWork==0||uWork==3)color*=vec3(1.009,1.019,1.048);
     if(uDotted==1){
-      color*=1.+.11*(c-.5);
-      color+=vec3(.032,.013,-.045)*(2.*a-1.);
+      // Broken colour. Keep warm and cool flecks next to one another
+      // across the green lawn, the silvery river and violet skirts.
+      float value=dot(color,vec3(.24,.66,.10));
+      float sun=smoothstep(.24,.65,value);
+      color=mix(vec3(value),color,1.16);
+      color*=1.+.19*(c-.5);
+      color+=mix(vec3(.047,.015,-.071),vec3(.086,.041,-.105),sun)*(2.*a-1.);
+      color+=vec3(.039,-.034,.045)*(2.*b-1.);
+      color+=sun*(uWork==1 ? vec3(.042,.044,.017) : vec3(.008,.006,.012));
+      if(uWork==1 && uPiece==3)color.g+=.02*sun;
     }
+  }
+  // In the overview, let the corners retreat into an irregular paint
+  // edge. The immersive view, imported files and flat canvas stay intact.
+  if(uReliefExtent.x>0. && uZoom<1. && uPiece<=10){
+    vec2 q=abs(origin.xy/uReliefExtent);
+    float rim=dot(pow(q,vec2(5.)),vec2(1.));
+    float nick=.045*sin(.085*p.x+.023*p.y)+.065*sin(.13*p.y)+.12*(a-.5);
+    float edge=1.-smoothstep(.91,1.02,rim+nick);
+    alpha*=mix(edge,1.,smoothstep(.73,1.,uZoom));
   }
   p.xy-=uFocus;
   p*=uFit;
@@ -223,12 +254,11 @@ void main(){
     light+=.042*breeze;
   }
 #else
-  if(uPiece!=16 && p.y<24.){
+  if(uPiece!=16 && p.y<24. && uWork==3){
     float ripple=sin(1.25*uTime+.19*p.y+.023*p.x+1.3*sin(.036*p.x));
-    float water=uWork==1 && uPiece==17 ? 1.-smoothstep(150.,245.,abs(p.x)) : 1.;
-    p.xy+=vec2(1.26,.59)*ripple*water;
-    light+=water*ripple*(.034+.12*max(0.,ink.r-ink.b));
-    size.x*=1.+.17*water*ripple;
+    p.xy+=vec2(1.26,.59)*ripple;
+    light+=ripple*(.034+.12*max(0.,ink.r-ink.b));
+    size.x*=1.+.17*ripple;
   }
 #endif
   p.xy-=uFocus;

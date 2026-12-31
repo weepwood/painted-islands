@@ -42,7 +42,9 @@ for (const work of works) {
   const picture = { work, orbital, width, height }
   test(work.id + ' extends across the viewport in depth within both sampling budgets', () => {
     for (const detail of [1, 1.58]) {
-      const pieces = landscapePieces(work, detail)
+      // Edge strokes sample nearby paint as they leave the canvas.
+      const map = { frame: work.frame, w: 1, h: 1, z: [0], rgba: [81, 102, 95, 255] }
+      const pieces = landscapePieces(work, detail, map)
       assert.deepEqual(pieces.map((p) => p.id), [15, 16, 17])
       let count = 0
       for (const { geometry, extension } of pieces) {

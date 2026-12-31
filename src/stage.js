@@ -156,7 +156,7 @@ export class Stage {
           uniform vec2 viewport;
           attribute vec3 origin, brush;
           attribute vec4 brushSeed;
-          varying vec2 uv;
+          varying vec2 vMark;
           varying float seed, glow;
           void main(){
             seed=brushSeed.x*31.7+brushSeed.y*7.1;
@@ -182,16 +182,16 @@ export class Stage {
             float cs=cos(brush.z), sn=sin(brush.z);
             view.xy+=mat2(cs,sn,-sn,cs)*(position.xy*brush.xy*sizeFactor);
             gl_Position=projectionMatrix*view;
-            uv=position.xy*2.;
+            vMark=position.xy*2.;
             glow=.55+.45*brushSeed.z;
           }`,
         fragmentShader: `
           uniform vec3 accent, pigment, fog;
           uniform float style, opacity, transition, pulse;
-          varying vec2 uv;
+          varying vec2 vMark;
           varying float seed, glow;
           void main(){
-            vec2 p=uv;
+            vec2 p=vMark;
             float edge;
             if(style<.5){
               float r=length(p);
@@ -265,6 +265,8 @@ export class Stage {
     const group = new THREE.Group()
     group.name = work.title
     const extensions = []
+    const framed = flat || !!work.url
+    const [cx, cy] = framed || result.orbital ? [0, 0] : work.frame
     const shared = {
       uPhase: uniform(0),
       uTime: uniform(0),
@@ -273,6 +275,7 @@ export class Stage {
       uFit: uniform(1),
       uFocus: uniform(new THREE.Vector2()),
       uExtension: uniform(0),
+      uReliefExtent: uniform(new THREE.Vector2(cx, cy)),
       uSpace: uniform(1),
       uFamily: uniform(0),
       uWork: uniform(works.indexOf(work)),
@@ -302,7 +305,7 @@ export class Stage {
     }
     const set = {
       ...result,
-      framed: flat || !!work.url,
+      framed,
       group,
       extensions,
       shared,

@@ -33,15 +33,21 @@ export function subjectFocus(out, width, height, picture, fit, view, amount) {
     case 'starry':
       // Follow the church and cypress across the front and back views.
       x = -Math.min(92, 0.4 * dx) * view.x
-      y = Math.min(25, 0.25 * dy) - 68 * Math.max(0, view.w - 0.434)
+      y = Math.min(36, 0.36 * dy) - 68 * Math.max(0, view.w - 0.434)
+      break
+    case 'garden':
+      // Hold the parasol in a tall crop. A wide crop needs both the top
+      // of the canopy and the reclining figures along the bottom.
+      x = Math.min(198, 0.86 * Math.max(0, dx - 20))
+      y = Math.max(0, dy - 30) * 0.8
       break
     case 'beacon':
-      x = Math.min(16, 0.2 * dx)
-      y = Math.min(64, dy)
+      x = Math.max(-27, -0.2 * dx)
+      y = dy
       break
     case 'river':
-      x = -Math.min(28, 0.18 * dx)
-      y = Math.min(41, 0.68 * dy)
+      x = Math.min(29, 0.19 * dx)
+      y = Math.max(0, dy - 30) * 0.72 - Math.min(4, 0.25 * dy)
       break
   }
   return out.set(x * amount, Math.max(-dy, y) * amount)

@@ -12,6 +12,8 @@ const catalogue = {}
 for (const folder of ['artworks', 'reliefs']) {
   for (const file of readdirSync('public/' + folder)) {
     if (!/\.(jpg|png)$/.test(file)) continue
+    // Only the orbital scene still uses the archived video plates.
+    if (folder === 'reliefs' && !file.startsWith('starry-')) continue
     const path = folder + '/' + file
     catalogue[path] = image(path)
   }

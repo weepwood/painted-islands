@@ -1,6 +1,7 @@
 import { asset } from './assets.js'
 import * as THREE from 'three'
 import { buildLandscape } from './landscape.js'
+import { reliefLayers, groundDepth } from './relief.js'
 import { buildIsland } from './starry/model.js'
 
 export const works = [
@@ -33,7 +34,9 @@ export const works = [
     artist: '乔治·修拉',
     year: '1884–1886',
     file: 'sunday-la-grande-jatte',
-    frame: [397, 448, 645, 432],
+    // Relief frames store the half-size of the painted area followed by
+    // the full stage size, including the extra field of view at the sides.
+    frame: [327, 216.5, 694, 433],
     crop: [0.073, 0.092, 0.86, 0.817],
     dots: true,
     atmosphere: 1,
@@ -55,7 +58,7 @@ export const works = [
     artist: '乔治·修拉',
     year: '1886',
     file: 'lighthouse-honfleur',
-    frame: [403, 454, 620, 440],
+    frame: [306, 244, 660, 488],
     dots: true,
     atmosphere: 2,
     theme: {
@@ -76,7 +79,7 @@ export const works = [
     artist: '文森特·梵高',
     year: '1888',
     file: 'starry-night-rhone',
-    frame: [400, 454, 675, 489],
+    frame: [302, 233.5, 746, 467],
     crop: [0.01, 0.012, 0.98, 0.978],
     night: true,
     atmosphere: 3,
@@ -247,10 +250,10 @@ class Strokes {
 
 // Use an independent stream so changes to the island do not relocate
 // the surroundings. Coarser sampling also widens the marks on touch screens.
-export function landscapePieces(work, detail) {
+export function landscapePieces(work, detail, map) {
   const rand = generator(190117)
   const groups = {}
-  const capacity = work.id === 'starry' ? [67000, 22000, 19000] : [43000, 4000, 15500]
+  const capacity = work.id === 'starry' ? [67000, 22000, 19000] : [36000, 26000, 29000]
   buildLandscape(work.id, detail, rand, (id, x, y, z, rgb, length, width, angle) => {
     const layer = (groups[id] ??= new Strokes(Math.ceil(capacity[id - 15] / detail ** 2)))
     layer.add(
@@ -258,7 +261,7 @@ export function landscapePieces(work, detail) {
       clamp(rgb[0], 0, 255), clamp(rgb[1], 0, 255), clamp(rgb[2], 0, 255),
       rand(), length, width, angle,
     )
-  })
+  }, map)
   return Object.entries(groups).map(([id, data]) => ({
     id: Number(id),
     geometry: data.geometry(),
@@ -339,6 +342,14 @@ function paintingPixels(image, work, longest) {
   return { w, h, aspect, rgba: read(image, w, h, work.crop) }
 }
 
+async function relief(work, samples) {
+  const image = await load(asset('artworks/' + work.file + '.jpg'))
+  const budget = work.id === 'garden' ? 550 : 500
+  const { w, h, rgba } = paintingPixels(image, work, Math.round(budget / (samples < 600 ? 1.55 : 1)))
+  const detail = work.id === 'garden' ? read(image, w * 2, h * 2, work.crop) : null
+  return { w, h, rgba, ...reliefLayers(work.id, w, h, rgba), detail, frame: work.frame }
+}
+
 async function painting(work, samples, flat) {
   const image = await load(work.url || asset('artworks/' + work.file + '.jpg'))
   const { w, h, aspect, rgba } = paintingPixels(image, work, Math.round(samples * 0.85))
@@ -359,106 +370,82 @@ async function painting(work, samples, flat) {
   return { w, h, rgba, ids, z, frame: [width / 2, height / 2, width, height] }
 }
 
-// A concealed continuation of the far surface seals small disocclusions
-// when the viewer moves. Keep this repair inside the original silhouette.
-function backfill(map, groups, rnd, step) {
-  const {
-    w,
-    h,
-    rgba,
-    ids,
-    z,
-    frame: [cx, cy],
-  } = map
-  // Continue the sky or grass all the way behind thin foreground objects.
-  // Each row meets its neighbour at the original depth on both sides.
-  for (let row = 1; row < h - 1; row++) {
-    let x = 1
-    while (x < w - 1) {
-      const k = row * w + x
-      if (ids[k] < 6 || ids[k] > 9) {
-        x++
-        continue
-      }
-      const begin = x
-      while (x < w - 1 && ids[row * w + x] === ids[k]) x++
-      const left = k - 1,
-        right = row * w + x
-      if (!ids[left] || !ids[right] || x - begin > 90 / step) continue
-      if (Math.max(z[left], z[right]) > z[k] - 10 || ids[left] === 10 || ids[right] === 10) continue
-      for (let i = begin; i < x; i++) {
-        const t = (i - begin + 1) / (x - begin + 1)
-        const source = t + 0.16 * (rnd() - 0.5) < 0.5 ? left : right
-        const at = source + (source === left ? -1 : 1) * Math.floor(2 + rnd() * 9)
-        const pixel = 4 * (ids[at] === ids[source] ? at : source)
-        const zz = z[left] + (z[right] - z[left]) * t - 3
-        groups[ids[source]].add(
-          (i + 0.5) * step - cx,
-          cy - (row + 0.5) * step,
-          zz,
-          rgba[pixel],
-          rgba[pixel + 1],
-          rgba[pixel + 2],
-          rnd(),
-          step * 3.5,
-          step * 2.6,
-          rnd() * 3,
-        )
-      }
-    }
-  }
-  for (let j = 2; j < h - 2; j++)
-    for (let i = 2; i < w - 2; i++) {
-      const k = j * w + i
-      if (!ids[k]) continue
-      for (const offset of [-1, 1, -w, w]) {
-        const near = k + offset
-        if (!ids[near] || ids[near] === ids[k] || z[near] - z[k] < 12) continue
-        const layer = groups[ids[k]]
-        const max = Math.min(61, (z[near] - z[k]) * (offset % w ? 0.22 : 0.14)) / step
-        for (let p = 1; p < max; p += 1.65) {
-          const n = k + offset * Math.round(p)
-          if (!ids[n] || z[n] < z[k] + 7) break
-          const x = (i + 0.5 + (offset % w) * p) * step - cx
-          const y = cy - (j + 0.5 + Math.trunc(offset / w) * p) * step
-          // Sample a wedge of the adjacent background instead of smearing
-          // a single edge pixel across the whole newly exposed strip.
-          const span = Math.min(12, p * 0.54 + 1)
-          const side = offset % w ? w : 1
-          let sample = k
-          for (let tries = 0; tries < 3; tries++) {
-            const at = k - offset * Math.round(1 + span * rnd()) + side * Math.round((rnd() - 0.5) * span)
-            if (ids[at] === ids[k] && Math.abs(z[at] - z[k]) < 22) {
-              sample = at
-              break
-            }
+// Recover the small, contrasting touches lost when averaging the canvas:
+// sail tips, hat brims and the specks of sunlight between the leaves.
+// A 3 × 3 tile contributes at most one extra dot, on its parent's surface.
+function stipple(map, groups, step) {
+  const { w, h, rgba, detail, ids, z, frame: [cx, cy] } = map
+  const rnd = generator(1886)
+  for (let top = 0; top < h; top += 3) {
+    for (let left = 0; left < w; left += 3) {
+      let best = 72, index = -1
+      for (let y = 2 * top; y < 2 * Math.min(h, top + 3); y++) {
+        for (let x = 2 * left; x < 2 * Math.min(w, left + 3); x++) {
+          const i = 4 * (y * 2 * w + x)
+          const j = 4 * ((y >> 1) * w + (x >> 1))
+          const contrast = Math.abs(detail[i] - rgba[j]) + Math.abs(detail[i + 1] - rgba[j + 1])
+            + Math.abs(detail[i + 2] - rgba[j + 2])
+          if (contrast > best) {
+            best = contrast
+            index = i / 4
           }
-          if (ids[k] === 10 && p > 3) continue
-          const c = 0.92 + 0.075 * rnd()
-          layer.add(
-            x,
-            y,
-            z[k] - 2,
-            rgba[sample * 4] * c,
-            rgba[sample * 4 + 1] * c,
-            rgba[sample * 4 + 2] * c,
-            rnd(),
-            step * 4.5,
-            step * 3.1,
-            rnd() * 3,
-          )
         }
       }
+      if (index < 0) continue
+      const x = index % (2 * w), y = Math.floor(index / (2 * w))
+      const k = (y >> 1) * w + (x >> 1)
+      const size = step * (0.91 + 0.4 * rnd())
+      groups[ids[k]].add(
+        (x + 0.5) * step / 2 - cx, cy - (y + 0.5) * step / 2, z[k] + 2.6,
+        detail[index * 4], detail[index * 4 + 1], detail[index * 4 + 2],
+        rnd(), size, size * 0.91, Math.PI * rnd(),
+      )
     }
+  }
+}
+
+// Continue the terrain beneath objects, at half the linear resolution.
+// A short fan of probes finds paint at a similar height, favouring the
+// nearest bank, patch of lawn or more distant foliage over a stretched edge.
+function backfill(work, map, groups, rnd, step) {
+  const { w, h, rgba, ids, z, frame: [cx, cy] } = map
+  for (let y = 0; y < h; y += 2) {
+    for (let x = 0; x < w; x += 2) {
+      const k = y * w + x
+      if (ids[k] < 6 || ids[k] === 10) continue
+      const depth = groundDepth(work.id, 100 * x / w, 100 * y / h) - 8
+      let source = -1
+      const sign = rnd() < 0.5 ? -1 : 1
+      for (let r = 2; r < w / 3 && source < 0; r *= 1.55) {
+        for (const side of [sign, -sign]) {
+          const col = x + side * Math.round(r + 3 * rnd())
+          const row = y + Math.round((rnd() - 0.5) * (3 + r * 0.35))
+          if (col < 0 || col >= w || row < 0 || row >= h) continue
+          const j = row * w + col
+          if (ids[j] < 6 || (ids[j] === 7 && z[j] < z[k] - 24)) {
+            source = j
+            break
+          }
+        }
+      }
+      if (source < 0) continue
+      const pixel = source * 4
+      groups[ids[source]].add(
+        (x + 0.5) * step - cx, cy - (y + 0.5) * step, Math.min(depth, z[k] - 7),
+        rgba[pixel], rgba[pixel + 1], rgba[pixel + 2], rnd(),
+        step * 6.2, step * 5.5, rnd() * Math.PI,
+      )
+    }
+  }
 }
 
 export async function sample(work, flat, samples) {
   if (work.id === 'starry' && !flat) return starryIsland(work, samples)
   const diorama = !flat && !work.url
-  const map = diorama ? await reference(work, samples) : await painting(work, samples, flat)
+  const map = diorama ? await relief(work, samples) : await painting(work, samples, flat)
   const { w, h, rgba, ids, z, frame } = map
   const [cx, cy, width, height] = frame
-  const step = (diorama ? 800 : width) / w
+  const step = 2 * cx / w
   const rnd = generator(824819)
   const angles = work.dots ? null : directions(rgba, w, h)
   const counts = new Uint32Array(layers.length)
@@ -473,7 +460,7 @@ export async function sample(work, flat, samples) {
         id = ids[i]
       if (!id) continue
       const a = rnd(),
-        jitter = work.dots ? 0.72 : 0.54
+        jitter = work.dots ? (diorama ? 0.59 : 0.72) : 0.54
       const px = (x + 0.5 + (rnd() - 0.5) * jitter) * step - cx
       const py = cy - (y + 0.5 + (rnd() - 0.5) * jitter) * step
       const u = 4 * i,
@@ -496,16 +483,17 @@ export async function sample(work, flat, samples) {
         dir,
       )
     }
-  if (diorama) backfill(map, groups, rnd, step)
+  if (map.detail) stipple(map, groups, step)
+  if (diorama) backfill(work, map, groups, rnd, step)
   if (diorama && work.id === 'beacon') {
     const beam = (groups[11] = new Strokes(2400))
     for (let i = 0; i < 2400; i++) {
       const t = rnd(),
         side = (rnd() + rnd() - 1) * 50 * t
       beam.add(
-        15 + 270 * t,
-        175 + side,
-        -62 + (rnd() - 0.5) * t * 42,
+        -31 + 270 * t,
+        222 + side,
+        -86 + (rnd() - 0.5) * t * 42,
         255,
         191 + rnd() * 60,
         67,
@@ -525,7 +513,7 @@ export async function sample(work, flat, samples) {
     }
   }
   const pieces = Object.entries(groups).map(([key, data]) => ({ id: Number(key), geometry: data.geometry() }))
-  if (diorama) pieces.push(...landscapePieces(work, samples < 600 ? 1.58 : 1))
+  if (diorama) pieces.push(...landscapePieces(work, samples < 600 ? 1.58 : 1, map))
   return {
     pieces,
     width,

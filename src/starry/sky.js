@@ -52,14 +52,13 @@ export function heavens(scene) {
         layer = 2
       }
       if (layer !== 1 && layer !== 2 && layer !== 10) continue
-      // Blend the crescent from the canvas with the warm video halo.
-      const lunar = Math.hypot((sx-646)/56,(sy-263)/61)
-      if(lunar<1.09){
-        const k=source.originalIndex(922+1.38*(sx-646),141+1.38*(sy-263))
-        const moon=source.original(k)
-        const fraction=.91*clamp01(4.5*(1.09-lunar))
-        rgb=mix(rgb,[moon[0]*1.14,moon[1]*1.07,moon[2]*.98],fraction)
-        angle=source.originalAngle[k]
+      // Preserve the negative space inside the yellow crescent. Pick up
+      // more of its vertical halo to compensate for the high sky's slope.
+      const lunar = Math.hypot((sx - 646) / 59, (sy - 263) / 72)
+      if (lunar < 1.12) {
+        const k = source.originalIndex(922 + 1.48 * (sx - 646), 141 + 1.12 * (sy - 263))
+        rgb = mix(rgb, tint(source.original(k), 1.06), clamp01(6 * (1.12 - lunar)))
+        angle = source.originalAngle[k]
       }
       if(sy>197 && sy<224 && sx>197 && sx<234 && rgb[0]>67 && rgb[2]<rgb[0]*1.48)continue
       const r =

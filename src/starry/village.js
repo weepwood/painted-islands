@@ -3,7 +3,7 @@ const { sin, cos, ceil, abs, max, min, exp } = Math
 // x, z, width, depth, wall height, roof rise, yaw. The last cluster lies
 // on the far bank of the ridge and becomes visible from the north.
 export const village = [
-  [-96, 55, 65, 34, 38, 20, -0.32],
+  [-49, 83, 65, 34, 38, 20, -0.32],
   [-198, 111, 42, 30, 31, 16, -0.53],
   [-153, 172, 43, 29, 24, 17, 0.81],
   [-252, 49, 33, 29, 29, 13, 0.42],
