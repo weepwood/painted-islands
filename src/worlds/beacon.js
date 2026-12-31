@@ -31,9 +31,11 @@ function lighthouse({ art, spindle, box, detail, line, point, rand }) {
     if (i % 2 === 0) line(6, post(8, cap), post(8, lamp + 7), 1.45, iron)
   }
   for (let i = 0; i < 2400; i++) {
-    const t = rand(), side = (rand() + rand() - 1) * 50 * t
-    point(11, [x + 270 * t, lamp + side, z + (rand() - 0.5) * t * 42],
-      [255, 191 + rand() * 60, 67], [1, 0, 0], 1.4 + rand() * 1.5, 1.5)
+    const t = rand(), a = rand() * Math.PI * 2
+    const r = (3 + 34 * t) * rand() ** 0.72
+    const core = 1 - r / (3 + 34 * t)
+    point(11, [x + 270 * t, lamp + r * cos(a), z + r * sin(a)],
+      [255, 195 + rand() * 40, 95 + 112 * core], [1, 0, 0], 3 + rand() * 5 + t * 5, 1.3 + rand() * 1.5)
   }
   for (let bird = 0; bird < 3; bird++) {
     for (let i = -23; i <= 23; i++) {

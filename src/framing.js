@@ -27,6 +27,16 @@ export function subjectFocus(out, width, height, picture, fit, view, amount) {
   if (picture.framed) return out.set(0, 0)
   const dx = Math.max(0, (picture.width - width / fit) / 2)
   const dy = Math.max(0, (picture.height - height / fit) / 2)
+  if (picture.imported) {
+    const { focus, centre, pitch, floorY } = picture.world
+    // Keep the crop inside the source even at the bottom of the breathing cycle.
+    const limitX = Math.max(0, (picture.width - (width + 3) / (fit * 0.982)) / 2)
+    const limitY = Math.max(0, (picture.height - (height + 4) / (fit * 0.982)) / 2)
+    const x = Math.max(-limitX, Math.min(limitX, focus[0]))
+    const y = Math.max(-limitY, Math.min(limitY, focus[1]))
+    const tilt = (view.w - Math.sin(pitch)) * (floorY + 38)
+    return out.set(x * view.x * amount, (y * Math.max(0, view.x) + tilt) * amount + centre(view.w) * (1 - amount))
+  }
   let x = 0, y = 0
   switch (picture.work.id) {
     case 'starry':

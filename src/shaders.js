@@ -1,3 +1,4 @@
+import { towerX, towerZ } from './worlds/beacon.js'
 import { cloudMotion } from './motion/clouds.js'
 import { nocturneMotion, ribbonMotion } from './motion/nocturne.js'
 
@@ -12,6 +13,9 @@ attribute vec3 stroke;
 #ifdef ORBITAL
 attribute vec3 fibre;
 uniform vec4 uView;
+#ifdef LAMP_COUNT
+uniform vec3 uLamps[LAMP_COUNT];
+#endif
 #endif
 varying vec2 uvStroke;
 varying vec3 rgb;
@@ -54,14 +58,17 @@ void main(){
     size*=span;
   }else if(uPiece==11){
     float theta=time*.82+2.86;
-    float distanceToLamp=p.x+31.;
-    float spread=distanceToLamp/270.;
-    p.x=-31.+cos(theta)*distanceToLamp;
-    p.z+=distanceToLamp*sin(theta);
-    p.y+=sin(time*1.9+17.*a)*spread*4.;
-    alpha=(1.-spread*.88)*(.42+.18*sin(time*1.25+p.y*.11+p.x*.027));
-    tangent=vec3(cos(theta),0.,sin(theta));
-    glow=.46;
+    vec2 lamp=vec2(${towerX}.0,${towerZ}.0);
+    vec2 ray=vec2(cos(theta),sin(theta));
+    vec2 offset=p.xz-lamp;
+    float spread=offset.x/270.;
+    p.xz=lamp+ray*offset.x+vec2(-ray.y,ray.x)*offset.y;
+    p.y+=sin(time*1.9+17.*a)*spread*2.5;
+    float core=smoothstep(.37,.82,color.b);
+    float density=(1.-smoothstep(.4,1.,spread))*(.22+.38*core);
+    alpha=density*(.88+.12*sin(time*1.25+p.y*.11+p.x*.027));
+    tangent=vec3(ray.x,0.,ray.y);
+    glow=.16+.38*core;
   }else if(uPiece==9){
     p.y+=1.1*sin(time*1.2+p.x*.02);
   }else if(uPiece==7){
@@ -70,19 +77,55 @@ void main(){
     float glint=sin(1.92*time+.125*p.z+.01*p.x+1.5*sin(.041*p.x));
     p.y+=.67*sin(time*1.25+p.z*.11+p.x*.027)+.31*glint;
     p.x+=.75*sin(time*.86+p.z*.13);
-    if(uWork==3){
-      float gold=smoothstep(.31,.71,color.r)*smoothstep(.03,.3,color.r-color.b);
-      size.x*=1.+gold*(.52+.42*glint);
-      color*=1.+gold*(.055+.16*glint);
-      glow+=gold*.055;
+#ifdef LAMP_COUNT
+    // The reflected column lies between each quay light and the eye.
+    // Project onto the horizontal viewing axes before the camera rotation.
+    // A shared moving wave front breaks it into short bars on the water.
+    vec2 across=uView.xy, toward=vec2(-uView.y,uView.x);
+    float ripple=sin(.29*p.z+.052*p.x+2.15*time)+.56*sin(.19*p.x-.16*p.z+.89*time);
+    float path=0.;
+    for(int k=0;k<LAMP_COUNT;k++){
+      vec2 delta=p.xz-uLamps[k].xz;
+      float run=dot(delta,toward);
+      float centre=uLamps[k].y*uView.z/max(.11,uView.w);
+      float width=5.8+.043*max(0.,run);
+      float side=abs(dot(delta,across)+ripple*width*.46);
+      float band=(1.-smoothstep(.14*width,width,side))*smoothstep(0.,11.,run)
+        *(1.-smoothstep(centre,centre+385.*uView.z,run));
+      path=max(path,band);
     }
+    float gold=smoothstep(.31,.71,color.r)*smoothstep(.03,.3,color.r-color.b);
+    float front=smoothstep(.76,1.,uView.x);
+    color=mix(color,vec3(.102,.218,.37),gold*(1.-front)*.93);
+    float flash=path*smoothstep(-.28,1.23,ripple+.48*(a-.5))*(1.-.46*front);
+    float light=max(gold*front,flash);
+    color=mix(color,vec3(1.15,.83,.265),flash*.91);
+    size.x*=1.+light*(.52+.42*glint);
+    tangent.xz=mix(tangent.xz,across*sign(uView.x+.0001),flash);
+    color*=1.+light*(.055+.16*glint);
+    glow+=light*.075;
+#endif
   }else if(uPiece==15){
     alpha=smoothstep(.35*a,.65+.35*a,uExtension);
   }
 #endif
   p.xz=spin*p.xz;
   tangent.xz=spin*tangent.xz;
-#ifdef WATERSIDE
+#ifdef IMPORTED
+  p.yz=tilt*p.yz;
+  tangent.yz=tilt*tangent.yz;
+  if(uPiece==18 || uPiece==22){
+    // Open the near side of the dome. At overview retain just a ragged
+    // arch so that the island and its underside can be read in silhouette.
+    if(p.z> -200.){gl_Position=vec4(2.,2.,0.,1.);return;}
+    float r=length(p.xy*vec2(.89,1.04));
+    float arch=(1.-smoothstep(301.,371.,r+13.*sin(.06*p.x)+21.*a))
+      *smoothstep(-152.,-66.,p.y+13.*sin(.038*p.x));
+    alpha*=mix(arch,1.,smoothstep(.73,1.,uZoom));
+  }else if(uPiece==15){
+    alpha=smoothstep(.35*a,.65+.35*a,uExtension);
+  }
+#elif defined(WATERSIDE)
   p.yz=tilt*p.yz;
   tangent.yz=tilt*tangent.yz;
   if(uPiece==1 || (uPiece==10 && uWork==3)){

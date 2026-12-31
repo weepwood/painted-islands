@@ -261,11 +261,15 @@ export class Stage {
   async prepare(work, flat) {
     const key = work.id + '-' + flat
     if (this.cache.has(key)) return this.cache.get(key)
+    // Release an inactive island before allocating a third set of buffers.
+    this.releaseUnused(1)
     const result = await sample(work, flat, this.samples)
     const group = new THREE.Group()
     group.name = work.title
     const extensions = []
-    const framed = flat || !!work.url
+    const defines = result.orbital ? { ORBITAL: 1 } : {}
+    if (result.imported) defines.IMPORTED = 1
+    else if (result.world) defines.WATERSIDE = 1
     const shared = {
       uPhase: uniform(0),
       uTime: uniform(0),
@@ -282,9 +286,12 @@ export class Stage {
       uView: uniform(new THREE.Vector4(1, 0, 1, 0)),
     }
     for (const piece of result.pieces) {
+      const lights = piece.id === 4 && result.world?.lights
+      const uniforms = { ...shared, uPiece: uniform(piece.id) }
+      if (lights) uniforms.uLamps = uniform(new Float32Array(lights.flat()))
       const material = new THREE.ShaderMaterial({
-        defines: result.world ? { ORBITAL: 1, WATERSIDE: 1 } : result.orbital ? { ORBITAL: 1 } : {},
-        uniforms: { ...shared, uPiece: uniform(piece.id) },
+        defines: lights ? { ...defines, LAMP_COUNT: lights.length } : defines,
+        uniforms,
         vertexShader: piece.extension && !result.world ? landscapeVertex : brushVertex,
         fragmentShader: brushFragment,
         transparent: true,
@@ -297,13 +304,13 @@ export class Stage {
       mesh.name = layers[piece.id]
       // Paint the sky and ridge first. Composite the near bank last so
       // its fading strokes still reveal the island underneath.
-      mesh.renderOrder = piece.extension && piece.id !== 17 ? piece.id - 17 : piece.id
+      mesh.renderOrder = piece.order ?? (piece.extension && piece.id !== 17 ? piece.id - 17 : piece.id)
       if (piece.extension) extensions.push(mesh)
       group.add(mesh)
     }
     const set = {
       ...result,
-      framed,
+      framed: flat,
       group,
       extensions,
       shared,
@@ -316,9 +323,9 @@ export class Stage {
     this.cache.set(key, set)
     return set
   }
-  releaseUnused() {
+  releaseUnused(limit = 2) {
     for (const [key, set] of this.cache) {
-      if (this.cache.size <= 2) break
+      if (this.cache.size <= limit) break
       if (set.group.parent) continue
       set.group.children.forEach((mesh) => {
         mesh.geometry.dispose()

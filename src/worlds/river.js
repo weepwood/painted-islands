@@ -8,6 +8,14 @@ export function quayDepth(x) {
   return -305 + 14 * cos(0.014 * x + 3.2) + 7 * sin(0.038 * x)
 }
 
+// The quay and its reflections share the same light positions.
+export function quayLights(art) {
+  return [16.6, 27.5, 37.5, 45.6, 55.4, 58.6, 65.7, 81.5, 94.5].map(u => {
+    const x = art.X(u), z = quayDepth(x) + 9
+    return [x, max(15, min(34, art.Y(43, z))), z]
+  })
+}
+
 export function river(scene) {
   const { art, box, face, mark, line, detail, rand } = scene
   const slate = [26, 36, 63], gold = [255, 201, 80]
@@ -49,9 +57,7 @@ export function river(scene) {
   }
   // The fragmented, mainly vertical bands in the oil painting are sampled
   // directly on the water. Place a lamp at the head of each reflected band.
-  for (const u of [16.6, 27.5, 37.5, 45.6, 55.4, 58.6, 65.7, 81.5, 94.5]) {
-    const x = art.X(u), z = quayDepth(x) + 9
-    const y = max(15, min(34, art.Y(43, z)))
+  for (const [x, y, z] of scene.lights) {
     line(6, [x, 0, z], [x, y, z], 2, slate)
     for (let i = 0; i < 47 / detail ** 2; i++) {
       const a = rand() * Math.PI * 2, r = rand() * 4.6

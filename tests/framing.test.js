@@ -12,7 +12,7 @@ const pictures = works.map((work) => {
   return { work, width, height, world, orbital: true, framed: false }
 })
 
-test('canvas and imported artwork keep their full aspect ratio on both axes', () => {
+test('flat views of built-in and imported artwork keep their full aspect ratio on both axes', () => {
   for (const [width, height] of sizes) {
     for (const [w, h] of [[690, 460], [460, 690]]) {
       const picture = { width: w, height: h, framed: true }

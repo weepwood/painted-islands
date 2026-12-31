@@ -1,4 +1,6 @@
 import {transitionFor,durations,pulseAt} from './motion/timeline.js'
+import { galleryBytes, localArtwork } from './import/local.js'
+import { localPreview } from './import/preview.js'
 import { asset } from './assets.js'
 import './style.css'
 import { Stage } from './stage.js'
@@ -150,6 +152,17 @@ function showViews() {
   byId('view-angle').textContent = degrees + '°'
   for (const [i, button] of viewButtons.entries()) {
     button.querySelector('.view-label').textContent = stage.current.work.views[i]
+    const preview = button.querySelector('.view-preview')
+    const scene = stage.current
+    if (scene.imported) {
+      scene.previews ??= []
+      scene.previews[i] ??= localPreview(scene, Number(button.dataset.yaw) * Math.PI / 180)
+      preview.style.backgroundImage = 'url(' + scene.previews[i] + ')'
+      preview.style.backgroundSize = 'cover'
+    } else {
+      preview.style.backgroundImage = ''
+      preview.style.backgroundSize = ''
+    }
     const current = Number(button.dataset.yaw) === degrees
     button.setAttribute('aria-current', current)
     button.autofocus = current
@@ -310,6 +323,7 @@ function browse() {
     preview.className = 'preview'
     const image = new Image()
     image.alt = ''
+    image.loading = 'lazy'
     image.src = work.url || asset('artworks/' + work.file + '.jpg')
     if (work.id === 'garden') preview.style.setProperty('--crop', 1.25)
     preview.append(image)
@@ -327,31 +341,23 @@ function browse() {
   dialog.showModal()
 }
 
+let importedBytes = 0
+let importing = false
 async function importFile(file) {
-  if (!file) return
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-    notice('请选择 JPG、PNG 或 WebP 图片', 2600)
-    return
-  }
-  const url = URL.createObjectURL(file)
-  const custom = {
-    id: 'local-' + works.length,
-    title: file.name.replace(/\.[^.]+$/, '').slice(0, 48),
-    zh: '本地画作',
-    url,
-  }
-  notice('正在采样画作…')
+  if (!file || importing) return
+  importing = true
+  notice('正在生成三维笔触…')
   try {
-    const image = new Image()
-    image.src = url
-    await image.decode()
+    const custom = await localArtwork(file, 'local-' + works.length, galleryBytes - importedBytes)
+    importedBytes += custom.bytes
     works.push(custom)
     label(transition?.i ?? index, transition?.flat ?? flat, false)
     notice('')
-    change(works.length - 1, false)
-  } catch {
-    URL.revokeObjectURL(url)
-    notice('这张图片无法解码，请更换文件', 3000)
+    await change(works.length - 1, false)
+  } catch (error) {
+    notice(error.message, 3200)
+  } finally {
+    importing = false
   }
 }
 

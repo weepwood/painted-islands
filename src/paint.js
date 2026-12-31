@@ -1,3 +1,4 @@
+import { buildImport, importBudget } from './import/world.js'
 import { asset } from './assets.js'
 import * as THREE from 'three'
 import { mountainRings } from './starry/landscape.js'
@@ -129,6 +130,12 @@ export const layers = [
   '远空与水面',
   '远岸与山脊',
   '近岸与山坡',
+  '画中远景',
+  '画中地面',
+  '画中主体',
+  '侧壁与背面',
+  '远景补绘',
+  '地面补绘与岛沿',
 ]
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 function generator(seed) {
@@ -381,46 +388,46 @@ async function riversideIsland(work, samples) {
   }
 }
 
-async function painting(work, samples, flat) {
-  const image = await load(work.url || asset('artworks/' + work.file + '.jpg'))
-  const { w, h, aspect, rgba } = paintingPixels(image, work, Math.round(samples * 0.85))
-  const ids = new Uint8Array(w * h),
-    z = new Float32Array(w * h)
-  const width = 690 * Math.min(1, aspect),
-    height = width / aspect
-  for (let j = 0; j < h; j++)
-    for (let i = 0; i < w; i++) {
-      const k = j * w + i,
-        a = i / w,
-        b = j / h
-      if (rgba[k * 4 + 3] < 64) continue
-      ids[k] = flat ? 12 : b < 0.4 ? 1 : 3
-      const l = (rgba[4 * k] * 0.25 + rgba[4 * k + 1] * 0.65 + rgba[4 * k + 2] * 0.1) / 255
-      z[k] = flat ? 0 : (b - 0.5) * 105 + Math.sin(a * Math.PI) * 35 + l * 20
-    }
-  return { w, h, rgba, ids, z, frame: [width / 2, height / 2, width, height] }
+function importedIsland(work, image, samples) {
+  const budget = samples < 600 ? importBudget.touch : importBudget.desktop
+  const map = paintingPixels(image, work, budget.longest)
+  map.angles = directions(map.rgba, map.w, map.h)
+  const rand = generator(947153)
+  const groups = {}
+  const capacity = { 15: 17000, 18: 68000, 19: 78000, 20: 54000, 21: 33000, 22: 55000, 23: 43000 }
+  const point = (id, p, rgb, tangent, length, width) => {
+    const group = (groups[id] ??= new Strokes(Math.ceil(capacity[id] / budget.detail ** 2), true))
+    group.surface(p, rgb, tangent, length, width, rand())
+  }
+  const world = buildImport(map, budget, rand, point)
+  // Farther paint first so tapered translucent edges blend with the
+  // underpainting. Depth testing resolves front/back ownership on orbit.
+  const pieces = [22, 18, 15, 23, 19, 21, 20].filter(id => groups[id]).map((id, order) => ({
+    id, order, geometry: groups[id].geometry(), extension: id === 15,
+  }))
+  return {
+    work, world, pieces, imported: true, orbital: true, flat: false,
+    width: Math.max(300, world.width), height: Math.max(300, world.height),
+    count: pieces.reduce((sum, p) => sum + p.geometry.instanceCount, 0),
+  }
 }
 
 export async function sample(work, flat, samples) {
   if (work.id === 'starry' && !flat) return starryIsland(work, samples)
   if (!flat && !work.url) return riversideIsland(work, samples)
-  const map = await painting(work, samples, flat)
-  const { w, h, rgba, ids, z, frame } = map
-  const [cx, cy, width, height] = frame
+  const image = await load(work.url || asset('artworks/' + work.file + '.jpg'))
+  if (!flat) return importedIsland(work, image, samples)
+  const { w, h, aspect, rgba } = paintingPixels(image, work, Math.round(samples * 0.85))
+  const width = 690 * Math.min(1, aspect), height = width / aspect
+  const cx = width / 2, cy = height / 2
   const step = 2 * cx / w
   const rnd = generator(824819)
   const angles = work.dots ? null : directions(rgba, w, h)
-  const counts = new Uint32Array(layers.length)
-  for (const id of ids) counts[id]++
-  const groups = counts.reduce((result, count, id) => {
-    if (id && count) result[id] = new Strokes(count)
-    return result
-  }, {})
+  const data = new Strokes(w * h)
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
-      const i = y * w + x,
-        id = ids[i]
-      if (!id) continue
+      const i = y * w + x
+      if (rgba[4 * i + 3] < 64) continue
       const a = rnd(),
         jitter = work.dots ? 0.72 : 0.54
       const px = (x + 0.5 + (rnd() - 0.5) * jitter) * step - cx
@@ -430,12 +437,12 @@ export async function sample(work, flat, samples) {
         green = rgba[u + 1],
         blue = rgba[u + 2]
       const dir = angles ? angles[i] + (rnd() - 0.5) * 0.32 : rnd() * Math.PI
-      const dot = work.dots || id === 8
-      const length = dot ? 2.58 + rnd() * 0.65 : (id < 3 || id === 4 ? 3.4 : 2.85) + rnd() * 1.25
-      groups[id].add(
+      const dot = work.dots
+      const length = dot ? 2.58 + rnd() * 0.65 : 2.85 + rnd() * 1.25
+      data.add(
         px,
         py,
-        z[i] + (rnd() - 0.5) * (flat ? 0.5 : 3.1),
+        (rnd() - 0.5) * 0.5,
         red,
         green,
         blue,
@@ -445,13 +452,5 @@ export async function sample(work, flat, samples) {
         dir,
       )
     }
-  const pieces = Object.entries(groups).map(([key, data]) => ({ id: Number(key), geometry: data.geometry() }))
-  return {
-    pieces,
-    width,
-    height,
-    flat,
-    work,
-    count: pieces.reduce((a, p) => a + p.geometry.instanceCount, 0),
-  }
+  return { pieces: [{ id: 12, geometry: data.geometry() }], width, height, flat, work, count: data.count }
 }

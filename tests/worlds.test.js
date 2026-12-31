@@ -156,6 +156,14 @@ function checkObjects(scene) {
   } else if (work.id === 'beacon') {
     ring(scene, 6, towerX, towerZ, (r, y) => r > 11 && r < 19 && y > 35 && y < 146)
     ring(scene, 10, towerX, towerZ, r => r > 6 && r < 10)
+    const lamp = art.Y(4.5, towerZ), sectors = new Uint32Array(8)
+    forEach(scene, 11, (x, y, z) => {
+      const t = (x - towerX) / 270
+      const r = hypot(y - lamp, z - towerZ)
+      assert.ok(t >= 0 && t <= 1 && r <= 3.01 + 34 * t)
+      if (t > 0.65 && r > 12) sectors[Math.floor((1 + atan2(y - lamp, z - towerZ) / tau) * 8) % 8]++
+    })
+    assert.ok(sectors.every(count => count > 16))
     const faces = [0, 0, 0, 0, 0]
     forEach(scene, 6, (x, y, z) => {
       if (!inside(x, z)) assert.fail('pier outside island')
@@ -173,6 +181,17 @@ function checkObjects(scene) {
     })
     ring(scene, 8, 148, 373, (r, y) => r > 4 && r < 18 && y > 24 && y < 59)
     ring(scene, 9, art.X(57), 32, (r, y) => r > 8 && r < 69 && y > 3)
+    const water = scene.group.children.find(mesh => mesh.material.uniforms.uPiece.value === 4)
+    assert.equal(water.material.defines.LAMP_COUNT, 9)
+    assert.deepEqual(water.material.uniforms.uLamps.value, new Float32Array(world.lights.flat()))
+    for (const [x, y, z] of world.lights) {
+      assert.ok(y > 0 && height(x, z) === 0)
+      let light = false
+      forEach(scene, 6, (a, b, c) => {
+        if (hypot(a - x, b - y, c - z) < 4) light = true
+      })
+      assert.ok(light, 'reflection has no lamp')
+    }
     const stars = []
     forEach(scene, 10, (x, y, z) => {
       if (z < -530 && y > 0) stars.push(hypot(x, y, z))

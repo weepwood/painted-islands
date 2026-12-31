@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <title>本地导入测量 · Painted Islands</title>
+    <style>
+      body { background: #091628; color: #f6f0e2; margin: 4vw }
+      button { font: inherit; padding: 0.6em 1em }
+    </style>
+  </head>
+  <body>
+    <h1>本地导入测量</h1>
+    <p>四幅原作和四幅程序测试图。每张图每档重新生成三次，耗时单位为毫秒。请保持此页在前台。</p>
+    <button>开始测量</button>
+    <pre></pre>
+    <script type="module">
+      import { Stage } from '/src/stage.js'
+      import { works } from '/src/paint.js'
+      import { examples } from './fixtures.js'
+      import { exampleFile, survey } from './survey.js'
+      const button = document.querySelector('button')
+      const output = document.querySelector('pre')
+      button.onclick = async () => {
+        button.disabled = true
+        try {
+          const stage = new Stage(document.createElement('div'))
+          const report = {}
+          for (const work of works) {
+            const blob = await (await fetch('/artworks/' + work.file + '.jpg')).blob()
+            report[work.id] = await survey(stage, new File([blob], work.file + '.jpg', { type: 'image/jpeg' }))
+            output.textContent = JSON.stringify(report, null, 2)
+          }
+          for (const name of examples) {
+            report[name] = await survey(stage, await exampleFile(name))
+            output.textContent = JSON.stringify(report, null, 2)
+          }
+          button.textContent = '测量完毕'
+        } catch (error) {
+          output.textContent += String(error)
+        }
+      }
+    </script>
+  </body>
+</html>
