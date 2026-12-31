@@ -10,6 +10,7 @@ const skyRadius = 720
 export const importBudget = {
   desktop: { longest: 512, detail: 1, sides: 34000, backs: 68000 },
   touch: { longest: 320, detail: 1.6, sides: 13000, backs: 27000 },
+  low: { longest: 224, detail: 2.3, sides: 6500, backs: 13000 },
 }
 
 function coordinates(aspect, depth) {
@@ -153,7 +154,8 @@ function ground({ world, paint, rand, point, budget }) {
     }
   }
   for (const outside of [false, true]) {
-    const spacing = outside ? step * 1.86 : step
+    // The central fill must cover the ground exposed behind silhouettes.
+    const spacing = outside ? step * 1.86 : min(step, 8)
     const limit = outside ? 730 : 450
     for (let a = -limit; a <= limit; a += spacing) {
       for (let b = -limit; b <= limit; b += spacing) {

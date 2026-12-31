@@ -237,20 +237,27 @@ test('Starry Night builds from the painting, pigments and labels without the arc
   assert.equal(loads(), 3)
   assert.ok(scene.orbital && scene.count > 0)
   assert.ok(scene.pieces.some(p => p.id === 13 && p.geometry.instanceCount > 0))
+  stage.samples = 360
+  const low = await stage.prepare(work, false)
+  assert.ok(low.count < scene.count * .6 && low.count > 0)
+  assert.deepEqual(low.pieces.map(p => p.id), scene.pieces.map(p => p.id))
+  assert.equal(await stage.prepare(work, false), low)
+  stage.samples = 540
+  assert.equal(await stage.prepare(work, false), scene)
   stage.releaseUnused(0)
   assert.equal(stage.cache.size, 0)
 })
 
 for (const work of works.slice(1)) {
-  test(work.id + ' has a full orbit, solid landmarks, level water and a continuous sky in both budgets', async t => {
+  test(work.id + ' has a full orbit, solid landmarks, level water and a continuous sky in all three budgets', async t => {
     const loads = canvas(t, work)
-    for (const samples of [724, 540]) {
+    for (const samples of [724, 540, 360]) {
       const stage = Object.assign(Object.create(Stage.prototype), { samples, cache: new Map() })
       const scene = await stage.prepare(work, false)
       assert.ok(scene.orbital && !scene.framed)
       assert.equal(scene.extensions.length, 1)
       assert.equal(work.views.length, 4)
-      assert.ok(scene.count < (samples === 724 ? 600000 : 250000), String(scene.count))
+      assert.ok(scene.count < (samples === 724 ? 600000 : samples === 540 ? 250000 : 150000), String(scene.count))
       const stats = measure(scene)
       assert.ok(stats.span > 400 && stats.parallax > 300)
       assert.ok(stats.gaps[0] > 160 && stats.gaps[1] > (work.id === 'beacon' ? 65 : 225))
@@ -273,6 +280,6 @@ for (const work of works.slice(1)) {
         mesh.material.dispose()
       }
     }
-    assert.equal(loads(), 2)
+    assert.equal(loads(), 3)
   })
 }

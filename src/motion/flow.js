@@ -2,7 +2,7 @@ import * as THREE from 'three'
 
 // All sampling stays on the GPU. Work in normalized screen coordinates so
 // the same pairing covers a cropped island, a local image or a letterbox.
-export const flowBudget = Object.freeze({ desktop: 98304, touch: 36864 })
+export const flowBudget = Object.freeze({ desktop: 98304, touch: 36864, low: 18432 })
 export function gridSize(width, height, budget) {
   const aspect = Math.max(.125, Math.min(8, width / height))
   const columns = 8 * Math.floor(Math.sqrt(budget * aspect) / 8)
@@ -141,12 +141,13 @@ void main(){
 `
 
 // Two endpoint captures replace rendering two entire worlds on every frame.
-// The same full-resolution targets are reused until the transition ends.
+// A change of tier invalidates the maps, but keeps the same clock and poses.
 export class Flow {
-  constructor(coarse, reduced = false) {
+  constructor(coarse, reduced = false, low = false) {
     this.scene = new THREE.Scene()
-    this.budget = coarse ? flowBudget.touch : flowBudget.desktop
-    this.targets = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }))
+    this.coarse = coarse
+    this.targets = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1))
+    this.setQuality(low)
     const uniform = value => ({ value })
     this.uniforms = {
       beforeMap: uniform(this.targets[0].texture), afterMap: uniform(this.targets[1].texture),
@@ -173,12 +174,25 @@ export class Flow {
       add(this.strokes, flight, pigment, true)
     }
   }
+  setQuality(low) {
+    this.low = low
+    this.budget = low ? flowBudget.low : this.coarse ? flowBudget.touch : flowBudget.desktop
+    const type = low ? THREE.UnsignedByteType : THREE.HalfFloatType
+    for (const target of this.targets) {
+      if (target.texture.type === type) continue
+      target.dispose()
+      target.texture.type = type
+    }
+    this.ready = false
+  }
   resize(width, height) {
     this.uniforms.viewport.value.set(width, height)
     const [cols, rows] = gridSize(width, height, this.budget)
     this.uniforms.grid.value.set(cols, rows)
     if (this.strokes) this.strokes.instanceCount = cols * rows
-    for (const target of this.targets) target.setSize(width, height)
+    const scale = this.low ? .75 : 1
+    for (const target of this.targets)
+      target.setSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)))
     this.ready = false
   }
   dispose() {

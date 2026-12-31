@@ -527,6 +527,32 @@ h2 {
   font-weight: 500;
   letter-spacing: 0.12em;
 }
+.quality {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: -8px 0 18px;
+  font-size: 13px;
+}
+#quality {
+  min-height: 40px;
+  padding: 0 9px;
+  border: 1px solid rgb(var(--accent-rgb) / 0.5);
+  border-radius: 5px;
+  color: var(--accent);
+  background: rgb(var(--panel-rgb));
+  font: inherit;
+  cursor: pointer;
+}
+#quality-state {
+  color: #c3c6ce;
+}
+#gallery-still {
+  min-height: 40px;
+  margin-left: auto;
+  color: var(--accent);
+}
 #list {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

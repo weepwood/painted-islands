@@ -3,6 +3,7 @@ import { galleryBytes, localArtwork } from './import/local.js'
 import { localPreview } from './import/preview.js'
 import { abortable, artworkImage, ArtworkError, allowHintPaint, loadingHint, staticPainting } from './loading.js'
 import { sceneProfile } from './profile.js'
+import { FrameHealth, readQuality, requestedTier, saveQuality } from './quality.js'
 import './style.css'
 import { Stage } from './stage.js'
 import { orbitPeriod } from './starry/model.js'
@@ -17,6 +18,11 @@ const stageElement = byId('stage'),
 const two = (n) => String(n).padStart(2, '0')
 const reduced = matchMedia('(prefers-reduced-motion:reduce)').matches
 const profiling = new URLSearchParams(location.search).get('profile') === '1'
+const quality = byId('quality')
+quality.value = readQuality(location)
+const coarse = matchMedia('(pointer:coarse)').matches
+let health = new FrameHealth()
+let resampling, lost = false
 const hint = loadingHint(byId('waiting'), reduced)
 const still = byId('still')
 const recovery = byId('recovery')
@@ -89,6 +95,42 @@ function notice(text, duration = 0) {
   message.textContent = text
   message.hidden = !text
   if (duration) noticeTimer = setTimeout(() => notice(''), duration)
+}
+function preferredTier() {
+  return requestedTier(quality.value, coarse, navigator, health.slow)
+}
+function showQuality() {
+  const tier = !still.hidden ? 'static' : engine?.quality
+  byId('gallery-still').hidden = !still.hidden
+  mainElement.dataset.quality = tier || 'pending'
+  byId('quality-state').textContent = tier === 'static' ? '静态原画' :
+    !tier ? '等待画布' : tier === 'high' ? '当前为高画质' :
+    engine.halfFloat === false ? '低画质 · 渲染目标受限' :
+    health.slow ? '低画质 · 持续掉帧' : '当前为低画质'
+}
+
+function cancelResampling() {
+  resampling?.abort()
+  resampling = null
+}
+
+// Change the render path immediately. Replace the geometry off-thread when
+// neither endpoint is in use, keeping the camera, selection and playback.
+async function matchDetail() {
+  const { current } = stage
+  const job = new AbortController()
+  resampling = job
+  try {
+    const scene = await stage.prepare(current.work, current.framed, { signal: job.signal })
+    if (job.signal.aborted) return
+    stage.setCurrent(scene)
+    stage.releaseUnused(1)
+    stage.dirty = true
+    resampling = null
+  } catch {
+    // Keep the working scene. Do not retry a failed rebuild on every frame.
+    if (!job.signal.aborted) notice('未能调整笔触密度，保留当前画面', 3200)
+  }
 }
 function label(i, plane, animate = true, theme = true) {
   const work = works[i]
@@ -227,6 +269,7 @@ function selectCurrent(target, image) {
   stage = image ? null : engine
   still.replaceChildren(...(image ? [image] : []))
   still.hidden = !image
+  showQuality()
   stageElement.classList.toggle('static', !!image)
   stageElement.classList.remove('detail')
   byId('home').hidden = true
@@ -240,7 +283,7 @@ function selectCurrent(target, image) {
   hint.finish()
 }
 
-function beginTransition(target, next, profile, retry) {
+function beginTransition(target, next, profile) {
   const family = transitionFor(stage.current, next)
   stage.transition(next, family)
   transition = {
@@ -248,7 +291,7 @@ function beginTransition(target, next, profile, retry) {
     duration: reduced ? reducedDuration : durations[family],
     direction: 1, pending: null, labelled: false,
   }
-  firstFrame = { profile, target, retry }
+  firstFrame = { profile }
   mainElement.dataset.transitionFamily = String(family)
   seek.hidden = false
   setProgress(0)
@@ -258,7 +301,11 @@ function beginTransition(target, next, profile, retry) {
 }
 
 function drawFirst(profile, dt = 0, progress = 0) {
-  const draw = () => engine.draw(reduced ? 0 : elapsed, dt, progress, pulse)
+  const draw = () => {
+    const start = performance.now()
+    engine.draw(reduced ? 0 : elapsed, dt, progress, pulse)
+    health.firstDraw(performance.now() - start)
+  }
   if (profile) profile.draw(engine.renderer, draw)
   else draw()
 }
@@ -272,7 +319,9 @@ async function prepareParticles(target, retry, signal) {
     await allowHintPaint()
     if (queued) return
     engine = createStage()
+    showQuality()
   }
+  if (lost) throw Error('图形上下文不可用')
   const profile = profiling ? sceneProfile(work, flat, engine.samples) : null
   const scene = await engine.prepare(work, flat, {
     retry, profile, signal,
@@ -283,7 +332,8 @@ async function prepareParticles(target, retry, signal) {
     },
   })
   if (queued) return
-  if (stage) beginTransition(target, scene, profile, retry)
+  if (lost) throw Error('图形上下文不可用')
+  if (stage) beginTransition(target, scene, profile)
   else {
     engine.setCurrent(scene)
     if (!still.hidden) engine.frameOrbit(0, true)
@@ -293,10 +343,11 @@ async function prepareParticles(target, retry, signal) {
 }
 
 async function change(i, plane = flat, options = {}) {
+  cancelResampling()
   if (viewpoints.open) viewpoints.close()
   if (busy) {
     // Returning to an already cancelled target needs a fresh job too.
-    if (loading.i === i && loading.flat === plane && !loading.controller.signal.aborted) return
+    if (loading.i === i && loading.flat === plane && !loading.controller.signal.aborted && !options.staticOnly) return
     queued = { i, flat: plane, options }
     loading.controller.abort()
     hint.show(works[i].url ? works[i].title : works[i].zh, '准备画作')
@@ -422,6 +473,13 @@ function render(now) {
   lastTime = now
   const obscured = dialog.open || viewpoints.open || document.hidden
   const halted = paused || obscured
+  const sampling = quality.value === 'auto' && stage?.quality === 'high' &&
+    !reduced && !halted && !busy && !failure && !transition && !resampling && !lost
+  if (health.sample(now, sampling)) stage.setQuality('low')
+  if (lost && stage) {
+    requestAnimationFrame(render)
+    return
+  }
   orbitState(dt, halted)
   if (!halted) {
     if (stage && !transition) elapsed += dt
@@ -446,24 +504,29 @@ function render(now) {
   }
   byId('home').hidden = stage.targetZoom === 1 && stage.aim.lengthSq() < 0.001
   stageElement.classList.toggle('detail', stage.targetZoom > 1.12)
+  // Avoid queuing more idle island draws while the next island is loading
+  // on slow GPUs. Keep processing camera input, resize and transition frames.
+  const animate = !paused && !reduced && !(busy && stage.quality === 'low')
   if (firstFrame) {
-    const { profile, target, retry } = firstFrame
+    const { profile } = firstFrame
     firstFrame = null
     try {
       drawFirst(profile, dt, progress)
       stageElement.setAttribute('aria-busy', 'false')
       if (!transition.pending) hint.finish()
     } catch {
-      stageElement.setAttribute('aria-busy', 'false')
-      transition.direction = -1
-      transition.pending = null
-      finish()
-      if (retry) change(target.i, target.flat, { staticOnly: true })
-      else reportFailure(target, '粒子场景无法显示')
+      showStill()
     }
     showControls()
-  } else if ((!paused && !reduced) || stage.dirty || !stage.cameraSettled)
-    stage.draw(reduced ? 0 : elapsed, dt, progress, pulse)
+  } else if (animate || stage.dirty || !stage.cameraSettled) {
+    try {
+      stage.draw(reduced ? 0 : elapsed, dt, progress, pulse)
+    } catch {
+      showStill()
+    }
+  }
+  if (stage && !busy && !transition && !failure && stage.current.samples !== stage.samples && !resampling)
+    matchDetail()
   requestAnimationFrame(render)
 }
 
@@ -517,6 +580,17 @@ async function importFile(file) {
 
 function bind() {
   wakeControls()
+  showQuality()
+  quality.onchange = () => {
+    saveQuality(quality.value)
+    health = new FrameHealth()
+    if (!lost) engine?.setQuality(preferredTier())
+    showQuality()
+  }
+  byId('gallery-still').onclick = () => {
+    dialog.close()
+    showStill(true)
+  }
   byId('play').disabled = true
   byId('retry').onclick = () => change(failure.i, failure.flat, { retry: true })
   byId('use-still').onclick = () => change(failure.i, failure.flat, { staticOnly: true })
@@ -613,6 +687,7 @@ function bind() {
   })
   document.addEventListener('visibilitychange', () => {
     lastTime = performance.now()
+    health.resetWindow()
     if (document.hidden) sound.update(0, true)
   })
   stageElement.ondblclick = () => stage?.reset()
@@ -656,15 +731,40 @@ function bind() {
     stageElement.onpointerup =
       (e) => fingers.delete(e.pointerId)
 }
+function showStill(manual = false) {
+  const target = destination()
+  if (transition) {
+    transition.direction = -1
+    transition.pending = null
+    finish()
+  }
+  stage = null
+  change(target.i, target.flat, { staticOnly: true })
+  if (!manual) notice('粒子画面不可用，正在打开静态原画', 3200)
+}
 function createStage() {
-  const stage = new Stage(stageElement)
+  const stage = new Stage(stageElement, preferredTier())
+  stage.onQualityChange = () => {
+    cancelResampling()
+    showQuality()
+  }
+  let timeout
   stage.canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault()
+    lost = true
+    cancelResampling()
     notice('正在恢复图形上下文…')
+    timeout = setTimeout(() => {
+      if (lost && still.hidden) showStill()
+    }, 3000)
   })
   stage.canvas.addEventListener('webglcontextrestored', () => {
-    if (stage.flow) stage.flow.ready = false
-    stage.dirty = true
+    clearTimeout(timeout)
+    lost = false
+    stage.halfFloat = undefined
+    stage.setQuality(preferredTier())
+    stage.resize()
+    showQuality()
     notice('')
   })
   return stage

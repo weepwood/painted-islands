@@ -113,7 +113,7 @@ test('local uploads use the orbital renderer, preserve front projection and expo
   fakeCanvas(t)
   const work = { id: 'local-4', url: 'blob:local', title: 'Test' }
   let desktop
-  for (const samples of [724, 540]) {
+  for (const samples of [724, 540, 360]) {
     const stage = Object.assign(Object.create(Stage.prototype), {
       samples, cache: new Map(), viewportWidth: 900, targetZoom: 1, aim: new Vector2(),
     })
@@ -125,11 +125,11 @@ test('local uploads use the orbital renderer, preserve front projection and expo
     assert.equal(scene.extensions.length, 1)
     if (samples === 724) desktop = count
     else assert.ok(count < desktop * 0.5)
-    assert.ok(count < (samples === 724 ? 500000 : 195000))
+    assert.ok(count < (samples === 724 ? 500000 : samples === 540 ? 195000 : 100000))
     assert.equal(await stage.prepare(work, false), scene)
     stage.drag(1800, 0)
     assert.ok(stage.aim.x > 2 * Math.PI)
-    const n = samples === 724 ? 512 : 320
+    const n = samples === 724 ? 512 : samples === 540 ? 320 : 224
     const front = [18, 19, 20]
     assert.equal(pieces.reduce((sum, p) => sum + (front.includes(p.id) ? p.geometry.instanceCount : 0), 0), n * n * 5 / 8)
     const ranges = {}
@@ -145,7 +145,7 @@ test('local uploads use the orbital renderer, preserve front projection and expo
         if (front.includes(id)) {
           const expected = color((Math.floor(u * n) + 0.5) / n, v)
           if (ink.array[4 * i] !== expected[0]) assert.fail('front projection moved ' + [u, v])
-          if (stroke.getX(i) > 9) assert.fail('stretched stroke')
+          if (stroke.getX(i) > (samples === 360 ? 13 : 9)) assert.fail('stretched stroke')
         }
         if (id === 23 && Math.abs(x) < 90 && Math.abs(z) < 90 && y > world.floorY - 5) filled++
         range[0] = Math.min(range[0], z)

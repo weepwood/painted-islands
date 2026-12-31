@@ -1,3 +1,4 @@
+import { lowSamples } from './quality.js'
 import { frameImport, importBudget } from './import/world.js'
 import { abortable, decodeImage } from './loading.js'
 import { asset } from './assets.js'
@@ -184,6 +185,7 @@ function paintingPixels(image, work, longest) {
 // Use the same canvas, crop and smoothing rules on every path. Only numeric
 // inputs and pixel buffers cross the thread boundary, never a local file URL.
 function readJob(work, flat, samples, [painting, pigment, layers]) {
+  const low = samples === lowSamples
   const touch = samples < 600
   const { id, dots } = work
   if (flat) return { kind: 'flat', dots, map: paintingPixels(painting, work, Math.round(samples * 0.85)) }
@@ -193,13 +195,13 @@ function readJob(work, flat, samples, [painting, pigment, layers]) {
       zone: read(layers, 800, 800, undefined, false),
       original: read(painting, 1024, 810),
     }
-    return { kind: 'starry', map, detail: touch ? 1.58 : 1 }
+    return { kind: 'starry', map, detail: low ? 2.4 : touch ? 1.58 : 1 }
   }
   if (work.url) {
-    const budget = touch ? importBudget.touch : importBudget.desktop
+    const budget = low ? importBudget.low : touch ? importBudget.touch : importBudget.desktop
     return { kind: 'import', budget, map: paintingPixels(painting, work, budget.longest) }
   }
-  const detail = touch ? 1.62 : 1
+  const detail = low ? 2.4 : touch ? 1.62 : 1
   const map = paintingPixels(painting, work, Math.round(820 / detail))
   map.frame = work.frame
   return { kind: 'riverside', id, dots, detail, map }

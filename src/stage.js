@@ -6,6 +6,38 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { brushVertex, brushFragment, landscapeVertex, skyVertex, skyFragment } from './shaders.js'
 import { works, layers, clamp, sample, themeFor } from './paint.js'
 import { immersion, minZoom, maxZoom, subjectFit, subjectFocus } from './framing.js'
+import { lowSamples, pixelRatio } from './quality.js'
+
+function bindTarget(renderer, target) {
+  renderer.setRenderTarget(target)
+  const gl = renderer.getContext()
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+    throw Error('渲染目标不可用')
+}
+
+export function canRenderHalfFloat(renderer) {
+  const previous = renderer.getRenderTarget()
+  let target
+  try {
+    const gl = renderer.getContext()
+    if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float'))
+      return false
+    // Use the same RGBA16F + depth configuration as the scene and flow.
+    target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType })
+    bindTarget(renderer, target)
+    renderer.clear()
+    return gl.getError() === gl.NO_ERROR
+  } catch {
+    // Do not attribute the probe's allocation error to direct rendering.
+    if (target) renderer.getContext().getError()
+    return false
+  } finally {
+    if (target) {
+      renderer.setRenderTarget(previous)
+      target.dispose()
+    }
+  }
+}
 
 const rgbVector = (value) => {
   const [r, g, b] = value.split(',').map(Number)
@@ -17,7 +49,7 @@ const uniform = (value) => ({ value })
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 export const atmosphereBudget = Object.freeze({ desktop: 96, touch: 42 })
 export class Stage {
-  constructor(host) {
+  constructor(host, tier = 'high') {
     this.scene = new THREE.Scene()
     this.camera = new THREE.OrthographicCamera()
     this.renderer = new THREE.WebGLRenderer({
@@ -29,11 +61,6 @@ export class Stage {
     // Keep the final bloom copy pass from applying another sRGB curve.
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace
     this.canvas = this.renderer.domElement
-    this.composer = new EffectComposer(this.renderer)
-    this.paintPass = new RenderPass(this.scene, this.camera)
-    this.composer.addPass(this.paintPass)
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.34, 0.58, 0.96)
-    this.composer.addPass(this.bloom)
     this.reducedMotion = matchMedia('(prefers-reduced-motion:reduce)').matches
     this.coarsePointer = matchMedia('(pointer:coarse)').matches
     this.motionIdle = 0
@@ -42,7 +69,6 @@ export class Stage {
     this.root = new THREE.Group()
     this.scene.add(this.root)
     this.cache = new Map()
-    this.samples = this.coarsePointer ? 540 : 724
     this.aim = new THREE.Vector2()
     this.angle = new THREE.Vector2()
     this.pan = new THREE.Vector2()
@@ -50,8 +76,35 @@ export class Stage {
     this.zoom = 1
     this.targetZoom = 1
     this.turning = false
-    this.resize()
+    this.setQuality(tier)
     host.appendChild(this.canvas)
+  }
+  setQuality(tier) {
+    if (tier === 'high') {
+      this.halfFloat ??= canRenderHalfFloat(this.renderer)
+      if (!this.halfFloat) tier = 'low'
+    }
+    if (tier === this.quality) return
+    this.quality = tier
+    const low = tier === 'low'
+    if (low) {
+      this.bloom?.materialHighPassFilter.dispose()
+      this.bloom?.dispose()
+      this.composer?.dispose()
+      this.composer = this.paintPass = this.bloom = null
+    } else {
+      this.composer = new EffectComposer(this.renderer)
+      this.paintPass = new RenderPass(this.scene, this.camera)
+      this.composer.addPass(this.paintPass)
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.34, 0.58, 0.96)
+      this.composer.addPass(this.bloom)
+    }
+    this.samples = low ? lowSamples : this.coarsePointer ? 540 : 724
+    this.atmosphere.geometry.instanceCount = low ? 24 :
+      this.coarsePointer ? atmosphereBudget.touch : atmosphereBudget.desktop
+    this.flow?.setQuality(low)
+    this.resize(this.viewportWidth, this.viewportHeight, this.deviceRatio)
+    this.onQualityChange?.()
   }
   backdrop() {
     this.sky = {
@@ -223,11 +276,14 @@ export class Stage {
   }
   resize(w = window.innerWidth, h = window.innerHeight, ratio = window.devicePixelRatio || 1) {
     this.viewportWidth = w
-    const dpr = Math.min(ratio, 2, Math.sqrt(3100000 / (w * h)))
+    this.viewportHeight = h
+    this.deviceRatio = ratio
+    const dpr = pixelRatio(this.quality, w, h, ratio)
     this.renderer.setPixelRatio(dpr)
     this.renderer.setSize(w, h)
-    this.composer.setPixelRatio(dpr)
-    this.composer.setSize(w, h)
+    this.composer?.setPixelRatio(dpr)
+    this.composer?.setSize(w, h)
+    this.verifyDraw = true
     const unit = Math.min(w, h) / 800
     const camera = this.camera
     camera.left = (-w * 0.5) / unit
@@ -260,7 +316,8 @@ export class Stage {
   async prepare(work, flat, options = {}) {
     const { profile, onLoad, signal } = options
     signal?.throwIfAborted()
-    const key = work.id + '-' + flat
+    const samples = this.samples
+    const key = work.id + '-' + flat + (samples === lowSamples ? '-low' : '')
     if (this.cache.has(key)) {
       const scene = this.cache.get(key)
       profile?.prepared(scene, true)
@@ -269,7 +326,7 @@ export class Stage {
     onLoad?.()
     // Release an inactive island before allocating a third set of buffers.
     this.releaseUnused(1)
-    const result = await sample(work, flat, this.samples, options)
+    const result = await sample(work, flat, samples, options)
     signal?.throwIfAborted()
     profile?.mark('assembleMs')
     const group = new THREE.Group()
@@ -313,6 +370,7 @@ export class Stage {
     }
     const set = {
       ...result,
+      samples,
       framed: flat,
       group,
       extensions,
@@ -343,7 +401,7 @@ export class Stage {
     if (this.flow) {
       this.flow.dispose()
       this.flow = null
-      this.paintPass.scene = this.scene
+      if (this.paintPass) this.paintPass.scene = this.scene
       if (set === this.arriving) {
         this.angle.set(0, 0)
         this.pan.set(0, 0)
@@ -372,7 +430,7 @@ export class Stage {
     this.aim.copy(this.angle)
     this.targetPan.copy(this.pan)
     this.targetZoom = this.zoom
-    this.flow = new Flow(this.coarsePointer, this.reducedMotion)
+    this.flow = new Flow(this.coarsePointer, this.reducedMotion, this.quality === 'low')
     this.flow.resize(this.canvas.width, this.canvas.height)
     this.flow.uniforms.family.value = family
     this.flow.time = this.lastTime ?? 0
@@ -505,7 +563,7 @@ export class Stage {
         current.group.visible = i === 0
         arriving.group.visible = i === 1
         this.frame(set, flow.time, i === 0 ? flow.idle : 0, i === 1)
-        renderer.setRenderTarget(flow.targets[i])
+        bindTarget(renderer, flow.targets[i])
         renderer.render(this.scene, this.camera)
       }
       flow.ready = true
@@ -515,13 +573,11 @@ export class Stage {
     }
   }
   draw(time, dt, progress = 0, pulse = 0) {
-    const { current, arriving, flow } = this
+    const { current, flow } = this
     if (!current) return
     if (this.reducedMotion) time = pulse = 0
     if (flow) {
-      if (!flow.ready) this.captureEndpoints()
       flow.uniforms.phase.value = progress
-      this.paintPass.scene = flow.scene
     } else {
       this.lastTime = time
       if (!this.reducedMotion) this.motionIdle = Math.min(6, this.motionIdle + dt)
@@ -533,10 +589,44 @@ export class Stage {
       this.lastIdle = idle
       this.frame(current, time, idle)
     }
-    const night = THREE.MathUtils.lerp(+!!current.work.night, +!!(arriving || current).work.night, arriving ? progress : 0)
-    this.bloom.threshold = .96 - .12 * night
-    this.bloom.strength = .16 + .11 * night + .10 * pulse
-    this.composer.render()
+    try {
+      this.present(progress, pulse)
+    } catch (error) {
+      // A small probe can succeed while the actual allocation or Bloom fails.
+      // Retry this pose once, without advancing the camera or transition.
+      if (!this.composer || this.renderer.getContext().isContextLost()) throw error
+      this.renderer.setRenderTarget(null)
+      this.renderer.autoClear = true
+      this.renderer.getContext().getError()
+      this.halfFloat = false
+      this.setQuality('low')
+      this.present(progress, pulse)
+    }
     this.dirty = false
+  }
+  present(progress, pulse) {
+    const { renderer, current, arriving, flow } = this
+    const capture = flow && !flow.ready
+    if (capture) this.captureEndpoints()
+    const scene = flow ? flow.scene : this.scene
+    if (this.composer) {
+      if (this.verifyDraw) {
+        bindTarget(renderer, this.composer.readBuffer)
+        renderer.setRenderTarget(null)
+      }
+      this.paintPass.scene = scene
+      const night = THREE.MathUtils.lerp(+!!current.work.night, +!!(arriving || current).work.night, arriving ? progress : 0)
+      this.bloom.threshold = .96 - .12 * night
+      this.bloom.strength = .16 + .11 * night + .10 * pulse
+      this.composer.render()
+    } else {
+      renderer.render(scene, this.camera)
+    }
+    // Never poll synchronous GL state on the steady orbit path.
+    if (this.verifyDraw || capture) {
+      const gl = renderer.getContext()
+      if (gl.getError() !== gl.NO_ERROR) throw Error('画面提交失败')
+      this.verifyDraw = false
+    }
   }
 }

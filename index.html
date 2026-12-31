@@ -53,7 +53,7 @@
             <svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5M3 15v5h5M16 20h5v-5" /></svg>
           </button>
           <span class="divider"></span>
-          <button id="all" aria-label="全部画作" aria-haspopup="dialog">
+          <button id="all" aria-label="全部画作" title="全部画作与画质设置 (G)" aria-haspopup="dialog">
             <svg viewBox="0 0 24 24">
               <rect x="3" y="3" width="7" height="7" rx="1" />
               <rect x="14" y="3" width="7" height="7" rx="1" />
@@ -161,6 +161,16 @@
             <button id="close" aria-label="关闭画廊">
               <svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></svg>
             </button>
+          </div>
+          <div class="quality">
+            <label for="quality">画质</label>
+            <select id="quality" aria-describedby="quality-state">
+              <option value="auto">自动</option>
+              <option value="high">高画质</option>
+              <option value="low">低画质</option>
+            </select>
+            <span id="quality-state" role="status"></span>
+            <button id="gallery-still">看静态原画</button>
           </div>
           <div id="list"></div>
           <button id="add"><span>＋</span> 导入本地画作</button>

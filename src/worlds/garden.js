@@ -22,7 +22,8 @@ export function garden(scene) {
     const x = art.X(u), z = groundZ(x, foot), h = height(x, z)
     const centre = art.Y(bottom, z) + ry + 9
     const bark = [68, 67, 48]
-    const step = 1.8 * detail
+    // Thin trunks still need a closed cross section in side views.
+    const step = Math.min(3, 1.8 * detail)
     for (let y = h - 2; y < centre; y += step) {
       const f = (y - h) / (centre - h)
       const r = trunk * (1.1 - 0.43 * f + 0.45 * Math.exp(-f * 16))

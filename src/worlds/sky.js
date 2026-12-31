@@ -9,7 +9,8 @@ export function sky({ id, art, detail, mark, rand }) {
   // A wider rear crop keeps the parasol on screen. Extend the garden
   // vault beyond the new corners while keeping its angular sampling cost.
   const radius = garden ? 844 : 648
-  const step = (garden ? 9.55 : 6.7) * detail
+  // Even the narrow portrait crop needs samples between the large canopy marks.
+  const step = min(16.25, (garden ? 9.55 : 6.7) * detail)
   const rows = ceil(PI * radius / step)
   for (let row = 0; row < rows; row++) {
     const latitude = PI * ((row + 0.5) / rows - 0.5)

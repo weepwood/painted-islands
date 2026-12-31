@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Group, Scene, Vector2 } from 'three'
+import { Group, Scene, Vector2, HalfFloatType, UnsignedByteType } from 'three'
 import { Flow, gridSize, flowBudget } from '../src/motion/flow.js'
 import { advance, redirect, durations, reducedDuration, transitionFor, pulseAt } from '../src/motion/timeline.js'
 import { Stage } from '../src/stage.js'
@@ -82,6 +82,7 @@ function setup() {
     pan: new Vector2(61, -43), targetPan: new Vector2(), zoom: 1.7,
     frame(...args) { uniforms.push(args) },
     renderer: {
+      getContext() { return { NO_ERROR: 0, getError: () => 0, FRAMEBUFFER_COMPLETE: 1, checkFramebufferStatus: () => 1 } },
       getRenderTarget() { return bound },
       setRenderTarget(target) { bound = target },
       render() { captures.push([bound, before.group.visible, after.group.visible]) },
@@ -134,4 +135,93 @@ test('reduced motion freezes world time, bloom pulse and idle drift', () => {
   assert.equal(uniforms.length, 2)
   for (const [,time,idle] of uniforms) assert.deepEqual([time,idle], [0,0])
   assert.equal(stage.bloom.strength, .16)
+})
+
+test('switching tiers mid-flight keeps the frozen poses and phase, including at tiny sizes', () => {
+  const { stage, before, after, captures } = setup()
+  const { flow } = stage
+  stage.draw(4, .05, .67)
+  assert.equal(flow.targets[0].texture.type, HalfFloatType)
+  flow.setQuality(true)
+  flow.resize(1200, 800)
+  assert.equal(flow.ready, false)
+  assert.equal(flow.time, 3.2)
+  assert.equal(flow.uniforms.phase.value, .67)
+  assert.deepEqual(flow.uniforms.viewport.value.toArray(), [1200, 800])
+  assert.equal(flow.budget, flowBudget.low)
+  assert.ok(flow.strokes.instanceCount <= flowBudget.low)
+  for (const target of flow.targets) {
+    assert.equal(target.texture.type, UnsignedByteType)
+    assert.deepEqual([target.width, target.height], [900, 600])
+  }
+  stage.composer = stage.paintPass = stage.bloom = null
+  for (const t of [.67, .67, .2, .67, 0]) {
+    stage.draw(5, .1, t)
+    assert.equal(flow.uniforms.phase.value, t)
+  }
+  assert.deepEqual(captures.slice(2,4), [[flow.targets[0], true, false], [flow.targets[1], false, true]])
+  assert.deepEqual(captures.slice(4), Array(5).fill(['screen', true, true]))
+  flow.resize(1, 1)
+  assert.equal(flow.targets[1].width, 1)
+  flow.setQuality(false)
+  flow.resize(1200, 800)
+  assert.equal(flow.targets[1].texture.type, HalfFloatType)
+  assert.equal(flow.targets[1].width, 1200)
+  stage.setCurrent(before)
+  assert.equal(after.group.parent, null)
+  assert.equal(stage.zoom, 1.7)
+})
+
+test('an incomplete high endpoint retries both maps as bytes without advancing the clock', () => {
+  const { stage, captures, before, after } = setup()
+  let attempts = 0
+  const gl = {
+    NO_ERROR: 0, FRAMEBUFFER_COMPLETE: 1, checkFramebufferStatus: () => ++attempts === 2 ? 0 : 1,
+    getError: () => 0, isContextLost: () => false,
+  }
+  stage.renderer.getContext = () => gl
+  stage.bloom = { dispose() {}, materialHighPassFilter: { dispose() {} } }
+  stage.composer.dispose = () => {}
+  stage.atmosphere = { geometry: {} }
+  stage.resize = () => stage.flow.resize(800, 600)
+  stage.draw(2, .1, .4)
+  assert.equal(stage.quality, 'low')
+  assert.equal(stage.halfFloat, false)
+  assert.equal(stage.composer, null)
+  assert.equal(stage.flow.uniforms.phase.value, .4)
+  assert.equal(stage.flow.targets[0].texture.type, UnsignedByteType)
+  assert.equal(attempts, 4)
+  assert.equal(captures.length, 4)
+  assert.ok(before.group.visible && after.group.visible)
+  stage.flow.ready = false
+  gl.checkFramebufferStatus = () => 0
+  assert.throws(() => stage.draw(3, .1, .5), /渲染目标/)
+  assert.equal(stage.renderer.getRenderTarget(), null)
+  assert.ok(before.group.visible && after.group.visible)
+  stage.setCurrent(before)
+})
+
+test('a failed first submission retries the same pose, then direct orbit avoids synchronous GL queries', () => {
+  const { stage, before, uniforms, captures } = setup()
+  stage.setCurrent(before)
+  let errorReads = 0
+  const gl = {
+    FRAMEBUFFER_COMPLETE: 1, checkFramebufferStatus: () => 1,
+    NO_ERROR: 0, getError: () => ++errorReads === 1 ? 1286 : 0, isContextLost: () => false,
+  }
+  stage.renderer.getContext = () => gl
+  stage.verifyDraw = true
+  stage.bloom = { dispose() {}, materialHighPassFilter: { dispose() {} } }
+  stage.composer = { readBuffer: {}, render() {}, dispose() {} }
+  stage.atmosphere = { geometry: {} }
+  stage.resize = () => { stage.verifyDraw = true }
+  stage.draw(1, .05)
+  assert.equal(stage.quality, 'low')
+  assert.equal(stage.halfFloat, false)
+  assert.equal(uniforms.length, 1)
+  assert.deepEqual(captures, [[null, true, true]])
+  const first = errorReads
+  for (let i = 0; i < 60; i++) stage.draw(1 + i / 60, 1 / 60)
+  assert.equal(errorReads, first)
+  assert.equal(captures.length, 61)
 })
