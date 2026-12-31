@@ -5,6 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { brushVertex, brushFragment, skyVertex, skyFragment } from './shaders.js'
 import { works, layers, clamp, sample } from './paint.js'
+import { fieldTransform, subjectFit } from './framing.js'
 
 const tint = (w) => (w.night ? new THREE.Vector3(0.068, 0.146, 0.277) : new THREE.Vector3(0.103, 0.185, 0.26))
 const uniform = (value) => ({ value })
@@ -37,13 +38,26 @@ export class Stage {
     this.angle = new THREE.Vector2()
     this.pan = new THREE.Vector2()
     this.targetPan = new THREE.Vector2()
+    this._fieldTransform = new THREE.Vector4()
+    this._nextTransform = new THREE.Vector4()
     this.zoom = 1
     this.targetZoom = 1
     this.turning = false
     this.resize()
   }
   backdrop() {
-    this.sky = { aspect: uniform(new THREE.Vector2()), hue: uniform(tint(works[0])), shadow: uniform(1) }
+    this.sky = {
+      aspect: uniform(new THREE.Vector2()),
+      hue: uniform(tint(works[0])),
+      shadow: uniform(1),
+      field: uniform(null),
+      nextField: uniform(null),
+      fieldTransform: uniform(new THREE.Vector4(1, 1, 0, 0)),
+      nextTransform: uniform(new THREE.Vector4(1, 1, 0, 0)),
+      fieldMix: uniform(0),
+      fieldReady: uniform(0),
+      nextReady: uniform(0),
+    }
     const plane = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({
@@ -110,10 +124,15 @@ export class Stage {
     this.flatHeight = portrait
       ? Math.max(90, safeHeight) / unit
       : Math.max(h * 0.46, Math.min(h * 0.64, h - 293)) / unit
-    this.lift = portrait ? Math.min(66, h * 0.08) : h * 0.024
-    this.maxWidth = (portrait ? w * 0.92 : Math.min(w * 0.86, h * 1.24)) / unit
-    this.maxHeight = Math.max(h * 0.44, safeHeight) / unit
-    this.frameLift = portrait ? 0 : Math.min(41, h * 0.042)
+    // Controls are a floating layer. Keep the composition centred and let the
+    // full viewport determine the subject fit on every aspect ratio.
+    this.viewWidth = w / unit
+    this.viewHeight = h / unit
+    this.lift = 0
+    this.maxWidth = this.viewWidth
+    this.maxHeight = this.viewHeight
+    this.flatHeight = this.viewHeight
+    this.frameLift = 0
     this.limitPan()
     this.dirty = true
   }
@@ -153,7 +172,21 @@ export class Stage {
       mesh.renderOrder = piece.id
       group.add(mesh)
     }
-    const set = { ...result, framed: flat || !!work.url, group, shared, tint: tint(work), key }
+    const fieldTexture = new THREE.DataTexture(result.field.rgba, result.field.w, result.field.h, THREE.RGBAFormat)
+    fieldTexture.minFilter = THREE.LinearFilter
+    fieldTexture.magFilter = THREE.LinearFilter
+    fieldTexture.generateMipmaps = false
+    fieldTexture.flipY = true
+    fieldTexture.needsUpdate = true
+    const set = {
+      ...result,
+      framed: flat || !!work.url,
+      group,
+      shared,
+      tint: tint(work),
+      fieldTexture,
+      key,
+    }
     this.cache.set(key, set)
     return set
   }
@@ -165,6 +198,7 @@ export class Stage {
         mesh.geometry.dispose()
         mesh.material.dispose()
       })
+      set.fieldTexture?.dispose()
       this.cache.delete(key)
     }
   }
@@ -175,6 +209,11 @@ export class Stage {
     set.shared.uRole.value = -1
     this.current = set
     this.arriving = null
+    this.sky.field.value = set.fieldTexture
+    this.sky.nextField.value = null
+    this.sky.fieldMix.value = 0
+    this.sky.fieldReady.value = 1
+    this.sky.nextReady.value = 0
     this.releaseUnused()
   }
   transition(target, family) {
@@ -184,6 +223,9 @@ export class Stage {
     this.family = family
     this.current.shared.uRole.value = 0
     target.shared.uRole.value = 1
+    this.sky.nextField.value = target.fieldTexture
+    this.sky.nextReady.value = 1
+    this.sky.fieldMix.value = 0
     this.current.shared.uFamily.value = target.shared.uFamily.value = family
     // Preserve the departure angle if a transition starts at the back.
     // The new painting has its own independent orientation.
@@ -276,14 +318,15 @@ export class Stage {
       ? 0
       : this.angle.x + driftWeight * drift * (0.038 * Math.sin(time * 0.265) + arc * 0.086)
     root.rotation.x = this.canOrbit ? 0 : this.angle.y + driftWeight * drift * (0.018 * Math.sin(time * 0.36) - arc * 0.045)
-    root.position.y = (this.lift + this.frameLift * framed) / this.unit + this.pan.y
+    root.position.y = this.pan.y
     root.position.x = this.pan.x
     const breathe = 1 + drift * 0.018 * Math.sin(time * 0.41)
     root.scale.setScalar(this.zoom * breathe * (1 - arc * (this.family === 0 ? 0.095 : 0.066)))
     this.dust.material.uniforms.time.value = time
     this.sky.hue.value.copy(current.tint)
     if (arriving) this.sky.hue.value.lerp(arriving.tint, blend)
-    this.sky.shadow.value = 1 - flatness
+    this.sky.shadow.value = (1 - flatness) * 0.34
+    this.sky.fieldMix.value = arriving ? blend : 0
     for (const set of [current, arriving]) {
       if (!set) continue
       const u = set.shared
@@ -296,18 +339,21 @@ export class Stage {
       u.uPhase.value = progress
       u.uPulse.value = pulse
       u.uZoom.value = this.zoom
-      u.uSpace.value=Math.min(this.maxWidth/702,this.maxHeight/598)
-      u.uFit.value = Math.min(
-        this.maxWidth / set.width,
-        (set.framed ? this.flatHeight : this.maxHeight) / set.height,
+      const elevation = set.orbital ? u.uView.value.w : 0
+      u.uSpace.value = Math.min(this.viewWidth / 702, this.viewHeight / 598)
+      u.uFit.value = subjectFit(this.viewWidth, this.viewHeight, set, elevation)
+      const transform = fieldTransform(
+        set === current ? this._fieldTransform : this._nextTransform,
+        this.viewWidth,
+        this.viewHeight,
+        set,
+        u.uFit.value,
+        this.zoom,
+        this.pan,
       )
-      if (set.orbital) {
-        // Keep the front corner and tip of the cypress inside the viewport.
-        const elevation = u.uView.value.w
-        const extra = Math.max(0, elevation - 0.434) * 255
-        u.uFit.value *= 614 / (614 + extra)
-      }
-      if (arriving) set.group.visible=visibleAt(this.family,progress,set===arriving)
+      if (set === current) this.sky.fieldTransform.value.copy(transform)
+      else this.sky.nextTransform.value.copy(transform)
+      if (arriving) set.group.visible = visibleAt(this.family, progress, set === arriving)
     }
     const night=THREE.MathUtils.lerp(+!!current.work.night,+!!(arriving||current).work.night,blend)
     this.bloom.threshold=.96-.12*night

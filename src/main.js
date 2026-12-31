@@ -8,6 +8,7 @@ import { works, clamp } from './paint.js'
 
 const byId = (id) => document.getElementById(id)
 const stageElement = byId('stage'),
+  mainElement = document.querySelector('main'),
   dialog = byId('gallery'),
   message = byId('status')
 const two = (n) => String(n).padStart(2, '0')
@@ -32,7 +33,18 @@ let elapsed = 0,
   rest = 0,
   lastTime = 0,
   noticeTimer,
-  queued = null
+  queued = null,
+  idleTimer
+
+const idleDelay = 4200
+function wakeControls() {
+  mainElement.classList.remove('ui-idle')
+  clearTimeout(idleTimer)
+  if (!reduced && !dialog.open && !viewpoints.open)
+    idleTimer = setTimeout(() => {
+      if (!dialog.open && !viewpoints.open) mainElement.classList.add('ui-idle')
+    }, idleDelay)
+}
 
 function notice(text, duration = 0) {
   clearTimeout(noticeTimer)
@@ -107,6 +119,7 @@ function orbitState(dt, halted) {
   if (byId('angle').textContent !== text) byId('angle').textContent = text
 }
 function showViews() {
+  wakeControls()
   if (busy || !stage.canOrbit || dialog.open) return
   const degrees = stage.yawDegrees
   byId('view-angle').textContent = degrees + '°'
@@ -257,6 +270,7 @@ function render(now) {
 }
 
 function browse() {
+  wakeControls()
   const list = byId('list')
   list.replaceChildren()
   works.forEach((work, i) => {
@@ -312,9 +326,11 @@ async function importFile(file) {
 }
 
 function bind() {
+  wakeControls()
   orbit.onclick = toggleOrbit
   byId('views').onclick = showViews
   byId('close-views').onclick = () => viewpoints.close()
+  viewpoints.onclose = wakeControls
   viewpoints.onclick = (e) => {
     if (e.target === viewpoints) viewpoints.close()
   }
@@ -334,6 +350,7 @@ function bind() {
   byId('home').onclick = () => stage.reset()
   byId('all').onclick = browse
   byId('close').onclick = () => dialog.close()
+  dialog.onclose = wakeControls
   dialog.onclick = (e) => {
     if (e.target === dialog) dialog.close()
   }
@@ -367,6 +384,7 @@ function bind() {
     }
   }
   window.onkeydown = (e) => {
+    wakeControls()
     if (dialog.open || e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.isComposing) return
     const view = viewButtons.find((button) => button.getAttribute('aria-keyshortcuts') === e.key)
     if (view && !e.shiftKey) return chooseView(view)
@@ -405,6 +423,8 @@ function bind() {
     { passive: false },
   )
   const fingers = new Map()
+  window.addEventListener('pointermove', wakeControls, { passive: true })
+  window.addEventListener('pointerdown', wakeControls, { passive: true })
   function distance() {
     const [a, b] = fingers.values()
     return Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))

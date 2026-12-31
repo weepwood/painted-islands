@@ -47,6 +47,15 @@ main,
 canvas {
   display: block;
 }
+/* The artwork stays full-bleed while the chrome becomes quiet after a pause.
+   Pointer and keyboard activity remove this class immediately. */
+main :is(header, .meta, .modes, nav, #seek) {
+  transition: opacity 0.65s ease;
+}
+main.ui-idle :is(header, .meta, .modes, nav, #seek) {
+  opacity: 0;
+  pointer-events: none;
+}
 header,
 .tools,
 .brand,

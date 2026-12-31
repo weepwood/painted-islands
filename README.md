@@ -2,7 +2,7 @@
 
 [**打开交互画廊**](https://weepwood.github.io/painted-islands/) · [场景设计与导出指南](docs/rendering.md) · [部署记录](https://github.com/weepwood/painted-islands/actions/workflows/pages.yml)
 
-用 Three.js、WebGL 2 和 Web Audio 把四幅油画绘制成可交互的笔触粒子。拖动画面绕过《星月夜》的柏树和钟楼，从背坡看村庄的窗灯。按右方向键，笔触会从当前视角升起，聚成云团，再落入修拉的《大碗岛的星期天下午》。
+用 Three.js、WebGL 2 和 Web Audio 把四幅油画绘制成可交互的笔触粒子。全画幅底色延伸到视口四边，主体笔触居中悬浮。拖动画面绕过《星月夜》的柏树和钟楼，从背坡看村庄的窗灯。按右方向键，笔触会从当前视角升起，聚成云团，再落入修拉的《大碗岛的星期天下午》。
 
 [![《星月夜》四个方向的实际渲染画面，依次为 0°、90°、180° 和 270°](docs/starry-night.jpg)](https://weepwood.github.io/painted-islands/)
 

@@ -219,6 +219,25 @@ varying vec2 coords;
 uniform vec2 aspect;
 uniform vec3 hue;
 uniform float shadow;
+uniform sampler2D field;
+uniform sampler2D nextField;
+uniform vec4 fieldTransform;
+uniform vec4 nextTransform;
+uniform float fieldMix;
+uniform float fieldReady;
+uniform float nextReady;
+vec4 paintSample(sampler2D image, vec2 uv){
+  // Mirror the image outside its first copy. This extends the same brushwork
+  // through portrait edges without a stretched one-pixel border.
+  vec2 tile=floor(uv), local=fract(uv);
+  vec2 mirror=mod(abs(tile),2.);
+  local=mix(local,1.-local,step(.5,mirror));
+  return texture2D(image,local);
+}
+vec4 fieldSample(sampler2D image, vec4 transform){
+  vec2 uv=(coords*transform.xy+transform.zw)*.5+.5;
+  return paintSample(image,uv);
+}
 void main(){
   vec2 p=coords*aspect;
   float l=length(p*vec2(.87,1.12)-vec2(0.,.095));
@@ -226,6 +245,18 @@ void main(){
   vec3 night=mix(vec3(.009,.019,.042),hue,d);
   float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   float shade=dot(p*vec2(1.6,9.)+vec2(0.,5.7),p*vec2(1.6,9.)+vec2(0.,5.7));
-  gl_FragColor=vec4(night*(1.-shadow*.58*exp(-shade))+(grain-.5)*.014,1.);
+  vec3 base=night*(1.-shadow*.58*exp(-shade));
+  if(fieldReady>.5){
+    vec4 source=fieldSample(field,fieldTransform);
+    base=mix(base,source.rgb,source.a);
+  }
+  if(nextReady>.5){
+    vec4 source=fieldSample(nextField,nextTransform);
+    base=mix(base,source.rgb,source.a*fieldMix);
+  }
+  // A very light atmospheric veil keeps the texture connected to the
+  // surrounding night gradient without hiding its brushwork at the corners.
+  base*=1.-shadow*.12*exp(-shade);
+  gl_FragColor=vec4(base+(grain-.5)*.014,1.);
 }
 `

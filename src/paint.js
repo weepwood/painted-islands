@@ -224,6 +224,7 @@ async function starryIsland(work, samples) {
   const pieces = Object.entries(groups).map(([id, data]) => ({ id: Number(id), geometry: data.geometry() }))
   return {
     orbital: true,
+    field: { w: 1024, h: 810, rgba: original },
     pieces,
     work,
     width: 752,
@@ -251,13 +252,16 @@ async function reference(work, samples) {
   return { w, h: w, rgba, ids, z, frame: work.frame }
 }
 
-async function painting(work, samples, flat) {
-  const image = await load(work.url || asset('artworks/' + work.file + '.jpg'))
+function paintingPixels(image, work, longest) {
   const aspect = (image.width * (work.crop?.[2] || 1)) / (image.height * (work.crop?.[3] || 1))
-  const longest = Math.round(samples * 0.85)
   const w = Math.max(1, Math.round(longest * Math.min(1, aspect)))
   const h = Math.max(1, Math.round(longest / Math.max(1, aspect)))
-  const rgba = read(image, w, h, work.crop)
+  return { w, h, aspect, rgba: read(image, w, h, work.crop) }
+}
+
+async function painting(work, samples, flat) {
+  const image = await load(work.url || asset('artworks/' + work.file + '.jpg'))
+  const { w, h, aspect, rgba } = paintingPixels(image, work, Math.round(samples * 0.85))
   const ids = new Uint8Array(w * h),
     z = new Float32Array(w * h)
   const width = 690 * Math.min(1, aspect),
@@ -371,7 +375,12 @@ function backfill(map, groups, rnd, step) {
 export async function sample(work, flat, samples) {
   if (work.id === 'starry' && !flat) return starryIsland(work, samples)
   const diorama = !flat && !work.url
-  const map = diorama ? await reference(work, samples) : await painting(work, samples, flat)
+  const [map, field] = diorama
+    ? await Promise.all([
+        reference(work, samples),
+        load(asset('artworks/' + work.file + '.jpg')).then((image) => paintingPixels(image, work, samples)),
+      ])
+    : [await painting(work, samples, flat)]
   const { w, h, rgba, ids, z, frame } = map
   const [cx, cy, width, height] = frame
   const step = (diorama ? 800 : width) / w
@@ -443,6 +452,7 @@ export async function sample(work, flat, samples) {
   const pieces = Object.entries(groups).map(([key, data]) => ({ id: Number(key), geometry: data.geometry() }))
   return {
     pieces,
+    field: field ?? { w, h, rgba },
     width,
     height,
     flat,
