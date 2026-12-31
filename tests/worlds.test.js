@@ -28,9 +28,15 @@ function canvas(t, work) {
   let count = 0
   globalThis.Image = class {
     async decode() {
-      assert.ok(this.src.endsWith('/artworks/' + work.file + '.jpg'))
       count++
-      ;[this.width, this.height] = { garden: [1920, 1339], beacon: [722, 576], river: [1920, 1488] }[work.id]
+      if (work.id === 'starry' && this.src.startsWith('./reliefs/')) {
+        assert.match(this.src, /^\.\/reliefs\/starry-(pigment\.jpg|layers\.png)$/)
+        this.width = this.height = 1200
+        return
+      }
+      assert.ok(this.src.endsWith('/artworks/' + work.file + '.jpg'))
+      const sizes = { starry: [1920, 1520], garden: [1920, 1339], beacon: [722, 576], river: [1920, 1488] }
+      ;[this.width, this.height] = sizes[work.id]
     }
   }
   globalThis.document = {
@@ -199,6 +205,18 @@ function checkObjects(scene) {
     assert.ok(stars.length > 100 && stars.every(r => abs(r - 648) < 0.01))
   }
 }
+
+test('Starry Night builds from the painting, pigments and labels without the archived depth image', async t => {
+  const work = works.find(w => w.id === 'starry')
+  const loads = canvas(t, work)
+  const stage = Object.assign(Object.create(Stage.prototype), { samples: 540, cache: new Map() })
+  const scene = await stage.prepare(work, false)
+  assert.equal(loads(), 3)
+  assert.ok(scene.orbital && scene.count > 0)
+  assert.ok(scene.pieces.some(p => p.id === 13 && p.geometry.instanceCount > 0))
+  stage.releaseUnused(0)
+  assert.equal(stage.cache.size, 0)
+})
 
 for (const work of works.slice(1)) {
   test(work.id + ' has a full orbit, solid landmarks, level water and a continuous sky in both budgets', async t => {

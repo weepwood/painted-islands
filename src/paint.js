@@ -330,20 +330,17 @@ async function starryIsland(work, samples) {
 
 async function reference(work, samples) {
   const base = 'reliefs/' + work.id
-  const [pigment, layers, depth] = await Promise.all(
-    ['-pigment.jpg', '-layers.png', '-depth.png'].map((s) => load(asset(base + s))),
+  const [pigment, layers] = await Promise.all(
+    ['-pigment.jpg', '-layers.png'].map((s) => load(asset(base + s))),
   )
   const w = samples
   const rgba = read(pigment, w, w)
   const zone = read(layers, w, w, undefined, false)
-  const relief = read(depth, w, w, undefined, false)
-  const ids = new Uint8Array(w * w),
-    z = new Float32Array(w * w)
+  const ids = new Uint8Array(w * w)
   for (let i = 0; i < ids.length; i++) {
     ids[i] = clamp(Math.round(zone[i * 4] / 24), 0, 10)
-    z[i] = 2 * (relief[i * 4] - 128)
   }
-  return { w, h: w, rgba, ids, z, frame: work.frame }
+  return { rgba, ids }
 }
 
 function paintingPixels(image, work, longest) {

@@ -12,8 +12,8 @@ const catalogue = {}
 for (const folder of ['artworks', 'reliefs']) {
   for (const file of readdirSync('public/' + folder)) {
     if (!/\.(jpg|png)$/.test(file)) continue
-    // Only The Starry Night uses the archived video plates.
-    if (folder === 'reliefs' && !file.startsWith('starry-')) continue
+    // Geometry is procedural. Only the pigment and label plates are sampled.
+    if (folder === 'reliefs' && !['starry-pigment.jpg', 'starry-layers.png'].includes(file)) continue
     const path = folder + '/' + file
     catalogue[path] = image(path)
   }
