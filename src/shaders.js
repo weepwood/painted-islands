@@ -3,6 +3,7 @@ import { nocturneMotion, ribbonMotion } from './motion/nocturne.js'
 
 export const brushVertex = /* glsl */ `
 uniform float uTime, uPhase, uFit, uPulse, uZoom, uSpace;
+uniform vec2 uFocus;
 uniform int uPiece, uWork, uFamily, uRole, uDotted;
 attribute vec3 origin;
 attribute vec4 ink;
@@ -133,6 +134,7 @@ void main(){
       color+=vec3(.032,.013,-.045)*(2.*a-1.);
     }
   }
+  p.xy-=uFocus;
   p*=uFit;
   size*=uFit;
   bool enter=uRole==1;
@@ -178,6 +180,68 @@ void main(){
 }
 `
 
+// Surrounding surfaces stay in the same object space as the hero strokes.
+// Their short fade leaves the middle of a transition to the existing flights.
+export const landscapeVertex = /* glsl */ `
+uniform float uTime, uFit, uZoom, uExtension;
+uniform int uPiece, uWork;
+uniform vec2 uFocus;
+uniform vec4 uView;
+attribute vec3 origin;
+attribute vec4 ink;
+attribute vec3 stroke;
+varying vec2 uvStroke;
+varying vec3 rgb;
+varying vec3 info;
+void main(){
+  vec3 p=origin;
+  vec2 size=stroke.xy;
+  float angle=stroke.z;
+  // Stagger individual marks so they do not all cross the fragment
+  // discard threshold on the same frame when scrubbing or zooming out.
+  float alpha=smoothstep(.35*ink.a,.65+.35*ink.a,uExtension);
+  float light=1.;
+#ifdef ORBITAL
+  p.xz=mat2(uView.x,-uView.y,uView.y,uView.x)*p.xz;
+  bool nearBank=uPiece==17;
+  float facing=(nearBank?p.z:-p.z)/length(p.xz);
+  if(facing<.22){ gl_Position=vec4(2.,2.,0.,1.); return; }
+  alpha*=smoothstep(.22,.48,facing);
+  // At the sides the near slope rises into view. The more distant
+  // surfaces lift with the existing star belt as the viewer looks down.
+  float tilt=uView.w-.433;
+  if(nearBank){
+    p.y+=87.*(1.-facing)-tilt*114.;
+    angle=-angle;
+  }else{
+    p.y+=tilt*(uPiece==15?92.:136.);
+    p.z-=uPiece==15?555.:120.;
+  }
+  if(uPiece==15){
+    float breeze=sin(.68*uTime+.035*p.x+.055*p.y);
+    p.xy+=vec2(cos(angle),sin(angle))*1.4*breeze;
+    light+=.042*breeze;
+  }
+#else
+  if(uPiece!=16 && p.y<24.){
+    float ripple=sin(1.25*uTime+.19*p.y+.023*p.x+1.3*sin(.036*p.x));
+    float water=uWork==1 && uPiece==17 ? 1.-smoothstep(150.,245.,abs(p.x)) : 1.;
+    p.xy+=vec2(1.26,.59)*ripple*water;
+    light+=water*ripple*(.034+.12*max(0.,ink.r-ink.b));
+    size.x*=1.+.17*water*ripple;
+  }
+#endif
+  p.xy-=uFocus;
+  vec4 view=modelViewMatrix*vec4(p*uFit,1.);
+  float cs=cos(angle),sn=sin(angle);
+  view.xy+=mat2(cs,sn,-sn,cs)*(position.xy*size)*uFit*uZoom;
+  gl_Position=projectionMatrix*view;
+  uvStroke=position.xy*2.;
+  rgb=ink.rgb*light;
+  info=vec3(alpha,ink.a,0.);
+}
+`
+
 export const brushFragment = /* glsl */ `
 varying vec2 uvStroke;
 varying vec3 rgb;
@@ -219,25 +283,6 @@ varying vec2 coords;
 uniform vec2 aspect;
 uniform vec3 hue;
 uniform float shadow;
-uniform sampler2D field;
-uniform sampler2D nextField;
-uniform vec4 fieldTransform;
-uniform vec4 nextTransform;
-uniform float fieldMix;
-uniform float fieldReady;
-uniform float nextReady;
-vec4 paintSample(sampler2D image, vec2 uv){
-  // Mirror the image outside its first copy. This extends the same brushwork
-  // through portrait edges without a stretched one-pixel border.
-  vec2 tile=floor(uv), local=fract(uv);
-  vec2 mirror=mod(abs(tile),2.);
-  local=mix(local,1.-local,step(.5,mirror));
-  return texture2D(image,local);
-}
-vec4 fieldSample(sampler2D image, vec4 transform){
-  vec2 uv=(coords*transform.xy+transform.zw)*.5+.5;
-  return paintSample(image,uv);
-}
 void main(){
   vec2 p=coords*aspect;
   float l=length(p*vec2(.87,1.12)-vec2(0.,.095));
@@ -246,17 +291,6 @@ void main(){
   float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   float shade=dot(p*vec2(1.6,9.)+vec2(0.,5.7),p*vec2(1.6,9.)+vec2(0.,5.7));
   vec3 base=night*(1.-shadow*.58*exp(-shade));
-  if(fieldReady>.5){
-    vec4 source=fieldSample(field,fieldTransform);
-    base=mix(base,source.rgb,source.a);
-  }
-  if(nextReady>.5){
-    vec4 source=fieldSample(nextField,nextTransform);
-    base=mix(base,source.rgb,source.a*fieldMix);
-  }
-  // A very light atmospheric veil keeps the texture connected to the
-  // surrounding night gradient without hiding its brushwork at the corners.
-  base*=1.-shadow*.12*exp(-shade);
   gl_FragColor=vec4(base+(grain-.5)*.014,1.);
 }
 `

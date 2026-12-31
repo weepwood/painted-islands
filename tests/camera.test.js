@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Vector2 } from 'three'
+import { OrthographicCamera, Vector2 } from 'three'
 import { Stage } from '../src/stage.js'
+import { maxZoom, subjectFit } from '../src/framing.js'
+
 function camera() {
   return Object.assign(Object.create(Stage.prototype), {
     unit: 1,
-    lift: 20,
-    frameLift: 30,
-    maxWidth: 800,
-    maxHeight: 600,
+    viewWidth: 800,
+    viewHeight: 600,
     current: { framed: false },
     targetZoom: 1,
     zoom: 1,
@@ -20,21 +20,28 @@ function camera() {
 }
 test('zoom keeps the point under the pointer and reset cancels the offset', () => {
   const stage = camera()
-  globalThis.innerWidth = 1200
-  globalThis.innerHeight = 900
-  try {
-    stage.zoomAt(2, 700, 330)
-    assert.deepEqual(stage.targetPan.toArray(), [-100, -100])
-    stage.drag(35, -20)
-    assert.deepEqual(stage.targetPan.toArray(), [-65, -80])
-    assert.ok(!stage.cameraSettled)
-    stage.reset()
-    assert.ok(stage.cameraSettled)
-  } finally {
-    delete globalThis.innerWidth
-    delete globalThis.innerHeight
-  }
+  stage.zoomAt(2, 500, 200)
+  assert.deepEqual(stage.targetPan.toArray(), [-100, -100])
+  stage.drag(35, -20)
+  assert.deepEqual(stage.targetPan.toArray(), [-65, -80])
+  assert.ok(!stage.cameraSettled)
+  stage.reset()
+  assert.ok(stage.cameraSettled)
 })
+
+test('zoom retains both limits and recentres the overview even on a small display', () => {
+  const stage = camera()
+  stage.unit = 0.5
+  stage.zoomAt(5, 250, 100)
+  assert.equal(stage.targetZoom, 2.45)
+  assert.deepEqual(stage.targetPan.toArray().map(Math.round), [-145, -145])
+  stage.zoomAt(0.1, 300, 50)
+  assert.equal(stage.targetZoom, 0.73)
+  assert.equal(stage.targetPan.length(), 0)
+  stage.reset()
+  assert.equal(stage.targetZoom, 1)
+})
+
 test('the camera clamps rotation and close-up panning independently', () => {
   const stage = camera()
   stage.drag(500, 500)
@@ -144,4 +151,32 @@ test('orbit views leave other paintings and departing islands untouched', () => 
   assert.equal(stage.zoom, 1.6)
   assert.deepEqual(stage.aim.toArray(), [0.1, 0.05])
   assert.deepEqual(stage.angle.toArray(), [0, 0])
+})
+
+test('resize bounds the pixel budget, preserves depth at maximum zoom and reclamps both pan positions', () => {
+  const stage = camera()
+  const surface = () => ({
+    setPixelRatio(value) { this.dpr = value },
+    setSize(w, h) { this.size = [w, h] },
+  })
+  stage.camera = new OrthographicCamera()
+  stage.renderer = surface()
+  stage.composer = surface()
+  stage.sky = { aspect: { value: new Vector2() } }
+  stage.dust = { material: { uniforms: { dpr: {} } } }
+  stage.zoom = stage.targetZoom = maxZoom
+  for (const [w, h] of [[3840, 2160], [390, 844], [900, 900]]) {
+    stage.pan.set(4000, 4000)
+    stage.targetPan.copy(stage.pan)
+    stage.resize(w, h, 3)
+    const { viewWidth, viewHeight, renderer, composer, camera } = stage
+    assert.ok(renderer.dpr <= 2 && w * h * renderer.dpr ** 2 <= 3100000.001)
+    assert.equal(renderer.dpr, composer.dpr)
+    assert.deepEqual(renderer.size, [w, h])
+    assert.deepEqual(renderer.size, composer.size)
+    const far = 1140 * subjectFit(viewWidth, viewHeight, { width: 752, height: 614 }) * maxZoom * 1.018
+    assert.ok(camera.position.z + far < camera.far)
+    assert.deepEqual(stage.pan.toArray(), [viewWidth * (maxZoom - 1) / 2, viewHeight * (maxZoom - 1) / 2])
+    assert.deepEqual(stage.targetPan, stage.pan)
+  }
 })

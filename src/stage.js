@@ -3,9 +3,9 @@ import * as THREE from 'three'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
-import { brushVertex, brushFragment, skyVertex, skyFragment } from './shaders.js'
+import { brushVertex, brushFragment, landscapeVertex, skyVertex, skyFragment } from './shaders.js'
 import { works, layers, clamp, sample } from './paint.js'
-import { fieldTransform, subjectFit } from './framing.js'
+import { immersion, minZoom, maxZoom, subjectFit, subjectFocus } from './framing.js'
 
 const tint = (w) => (w.night ? new THREE.Vector3(0.068, 0.146, 0.277) : new THREE.Vector3(0.103, 0.185, 0.26))
 const uniform = (value) => ({ value })
@@ -13,8 +13,7 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 export class Stage {
   constructor(host) {
     this.scene = new THREE.Scene()
-    this.camera = new THREE.OrthographicCamera(-400, 400, 400, -400, 0.1, 3500)
-    this.camera.position.z = 1600
+    this.camera = new THREE.OrthographicCamera()
     this.renderer = new THREE.WebGLRenderer({
       alpha: false,
       antialias: false,
@@ -38,8 +37,6 @@ export class Stage {
     this.angle = new THREE.Vector2()
     this.pan = new THREE.Vector2()
     this.targetPan = new THREE.Vector2()
-    this._fieldTransform = new THREE.Vector4()
-    this._nextTransform = new THREE.Vector4()
     this.zoom = 1
     this.targetZoom = 1
     this.turning = false
@@ -50,13 +47,6 @@ export class Stage {
       aspect: uniform(new THREE.Vector2()),
       hue: uniform(tint(works[0])),
       shadow: uniform(1),
-      field: uniform(null),
-      nextField: uniform(null),
-      fieldTransform: uniform(new THREE.Vector4(1, 1, 0, 0)),
-      nextTransform: uniform(new THREE.Vector4(1, 1, 0, 0)),
-      fieldMix: uniform(0),
-      fieldReady: uniform(0),
-      nextReady: uniform(0),
     }
     const plane = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
@@ -113,26 +103,17 @@ export class Stage {
     camera.right = -camera.left
     camera.top = (h * 0.5) / unit
     camera.bottom = -camera.top
-    camera.updateProjectionMatrix()
-    this.sky.aspect.value.set((w * unit ** -1) / 800, (h * unit ** -1) / 800)
-    this.dust.material.uniforms.dpr.value = dpr
     this.unit = unit
-    const portrait = (w < 690 && w < h) || h > w * 1.12
-    const safeHeight = portrait
-      ? Math.min(h * 0.7, h - 293)
-      : Math.max(h * 0.63, Math.min(h * 0.754, h - 196))
-    this.flatHeight = portrait
-      ? Math.max(90, safeHeight) / unit
-      : Math.max(h * 0.46, Math.min(h * 0.64, h - 293)) / unit
-    // Controls are a floating layer. Keep the composition centred and let the
-    // full viewport determine the subject fit on every aspect ratio.
     this.viewWidth = w / unit
     this.viewHeight = h / unit
-    this.lift = 0
-    this.maxWidth = this.viewWidth
-    this.maxHeight = this.viewHeight
-    this.flatHeight = this.viewHeight
-    this.frameLift = 0
+    this.sky.aspect.value.set(this.viewWidth / 800, this.viewHeight / 800)
+    this.dust.material.uniforms.dpr.value = dpr
+    // The far sky is up to 1,140 units behind the village. Cover at
+    // 2.45x can move it nearly five viewport lengths from the origin.
+    camera.position.z = 7 * Math.max(this.viewWidth, this.viewHeight)
+    camera.far = 2 * camera.position.z
+    camera.updateProjectionMatrix()
+    this.limitPan(this.pan, this.zoom)
     this.limitPan()
     this.dirty = true
   }
@@ -142,12 +123,15 @@ export class Stage {
     const result = await sample(work, flat, this.samples)
     const group = new THREE.Group()
     group.name = work.title
+    const extensions = []
     const shared = {
       uPhase: uniform(0),
       uTime: uniform(0),
       uPulse: uniform(0),
       uZoom: uniform(1),
       uFit: uniform(1),
+      uFocus: uniform(new THREE.Vector2()),
+      uExtension: uniform(0),
       uSpace: uniform(1),
       uFamily: uniform(0),
       uWork: uniform(works.indexOf(work)),
@@ -159,7 +143,7 @@ export class Stage {
       const material = new THREE.ShaderMaterial({
         defines: result.orbital ? { ORBITAL: 1 } : {},
         uniforms: { ...shared, uPiece: uniform(piece.id) },
-        vertexShader: brushVertex,
+        vertexShader: piece.extension ? landscapeVertex : brushVertex,
         fragmentShader: brushFragment,
         transparent: true,
         depthTest: true,
@@ -169,22 +153,19 @@ export class Stage {
       const mesh = new THREE.Mesh(piece.geometry, material)
       mesh.frustumCulled = false
       mesh.name = layers[piece.id]
-      mesh.renderOrder = piece.id
+      // Paint the sky and ridge first. Composite the near bank last so
+      // its fading strokes still reveal the island underneath.
+      mesh.renderOrder = piece.extension && piece.id !== 17 ? piece.id - 17 : piece.id
+      if (piece.extension) extensions.push(mesh)
       group.add(mesh)
     }
-    const fieldTexture = new THREE.DataTexture(result.field.rgba, result.field.w, result.field.h, THREE.RGBAFormat)
-    fieldTexture.minFilter = THREE.LinearFilter
-    fieldTexture.magFilter = THREE.LinearFilter
-    fieldTexture.generateMipmaps = false
-    fieldTexture.flipY = true
-    fieldTexture.needsUpdate = true
     const set = {
       ...result,
       framed: flat || !!work.url,
       group,
+      extensions,
       shared,
       tint: tint(work),
-      fieldTexture,
       key,
     }
     this.cache.set(key, set)
@@ -198,7 +179,6 @@ export class Stage {
         mesh.geometry.dispose()
         mesh.material.dispose()
       })
-      set.fieldTexture?.dispose()
       this.cache.delete(key)
     }
   }
@@ -209,11 +189,6 @@ export class Stage {
     set.shared.uRole.value = -1
     this.current = set
     this.arriving = null
-    this.sky.field.value = set.fieldTexture
-    this.sky.nextField.value = null
-    this.sky.fieldMix.value = 0
-    this.sky.fieldReady.value = 1
-    this.sky.nextReady.value = 0
     this.releaseUnused()
   }
   transition(target, family) {
@@ -223,9 +198,6 @@ export class Stage {
     this.family = family
     this.current.shared.uRole.value = 0
     target.shared.uRole.value = 1
-    this.sky.nextField.value = target.fieldTexture
-    this.sky.nextReady.value = 1
-    this.sky.fieldMix.value = 0
     this.current.shared.uFamily.value = target.shared.uFamily.value = family
     // Preserve the departure angle if a transition starts at the back.
     // The new painting has its own independent orientation.
@@ -239,18 +211,18 @@ export class Stage {
     this.aim.set(0, 0)
     this.targetPan.set(0, 0)
   }
-  limitPan() {
-    const extra = Math.max(0, this.targetZoom - 1) / 2
-    const x = this.maxWidth * extra,
-      y = this.maxHeight * extra
-    this.targetPan.x = clamp(this.targetPan.x, -x, x)
-    this.targetPan.y = clamp(this.targetPan.y, -y, y)
+  limitPan(pan = this.targetPan, zoom = this.targetZoom) {
+    const extra = Math.max(0, zoom - 1) / 2
+    const x = this.viewWidth * extra,
+      y = this.viewHeight * extra
+    pan.x = clamp(pan.x, -x, x)
+    pan.y = clamp(pan.y, -y, y)
   }
   zoomAt(ratio, clientX, clientY) {
-    const next = clamp(this.targetZoom * ratio, 0.73, 2.45)
+    const next = clamp(this.targetZoom * ratio, minZoom, maxZoom)
     const offset = new THREE.Vector2(
-      (clientX - innerWidth / 2) / this.unit,
-      (innerHeight / 2 - clientY - this.lift - (this.current.framed ? this.frameLift : 0)) / this.unit,
+      clientX / this.unit - this.viewWidth / 2,
+      this.viewHeight / 2 - clientY / this.unit,
     )
     // Keep the detail under the cursor fixed while the camera moves in.
     this.targetPan.lerp(offset, 1 - next / this.targetZoom)
@@ -311,7 +283,6 @@ export class Stage {
     this.pan.lerp(this.targetPan, damping)
     this.zoom += (this.targetZoom - this.zoom) * damping
     const flatness = THREE.MathUtils.lerp(+current.flat, +(arriving?.flat ?? current.flat), blend)
-    const framed = THREE.MathUtils.lerp(+current.framed, +(arriving?.framed ?? current.framed), blend)
     const drift = 1 - flatness
     const driftWeight = current.orbital?Math.min(1,blend*5):arriving?.orbital?Math.min(1,(1-blend)*5):1
     root.rotation.y = this.canOrbit
@@ -326,7 +297,7 @@ export class Stage {
     this.sky.hue.value.copy(current.tint)
     if (arriving) this.sky.hue.value.lerp(arriving.tint, blend)
     this.sky.shadow.value = (1 - flatness) * 0.34
-    this.sky.fieldMix.value = arriving ? blend : 0
+    const amount = immersion(this.zoom)
     for (const set of [current, arriving]) {
       if (!set) continue
       const u = set.shared
@@ -341,18 +312,12 @@ export class Stage {
       u.uZoom.value = this.zoom
       const elevation = set.orbital ? u.uView.value.w : 0
       u.uSpace.value = Math.min(this.viewWidth / 702, this.viewHeight / 598)
-      u.uFit.value = subjectFit(this.viewWidth, this.viewHeight, set, elevation)
-      const transform = fieldTransform(
-        set === current ? this._fieldTransform : this._nextTransform,
-        this.viewWidth,
-        this.viewHeight,
-        set,
-        u.uFit.value,
-        this.zoom,
-        this.pan,
-      )
-      if (set === current) this.sky.fieldTransform.value.copy(transform)
-      else this.sky.nextTransform.value.copy(transform)
+      u.uFit.value = subjectFit(this.viewWidth, this.viewHeight, set, elevation, this.zoom)
+      subjectFocus(u.uFocus.value, this.viewWidth, this.viewHeight, set, u.uFit.value, u.uView.value, amount)
+      const departure = set === arriving ? 1 - blend : blend
+      const extension = amount * (1 - THREE.MathUtils.smoothstep(departure, 0, 0.26))
+      u.uExtension.value = extension
+      for (const mesh of set.extensions) mesh.visible = extension > 0.01
       if (arriving) set.group.visible = visibleAt(this.family, progress, set === arriving)
     }
     const night=THREE.MathUtils.lerp(+!!current.work.night,+!!(arriving||current).work.night,blend)

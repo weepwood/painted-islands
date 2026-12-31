@@ -83,7 +83,7 @@ header {
   font: 600 clamp(22px, 2.1vw, 32px)/1 var(--serif);
   letter-spacing: -0.032em;
   gap: 11px;
-  text-shadow: 0 1px 12px #0007;
+  text-shadow: 0 1px 3px #050916e0, 0 1px 12px #05091699;
 }
 .brand img {
   width: 1.32em;
@@ -140,6 +140,11 @@ svg {
 .tools svg {
   width: 18px;
   height: 18px;
+}
+/* Keep the floating controls legible over pale sky and reflections. */
+.tools > button,
+nav > button {
+  filter: drop-shadow(0 1px 2px #050916e6) drop-shadow(0 0 5px #05091666);
 }
 #all {
   gap: 10px;
@@ -212,7 +217,7 @@ svg {
   left: var(--pad);
   bottom: var(--bottom);
   max-width: min(34vw, 520px);
-  text-shadow: 0 1px 15px #0009;
+  text-shadow: 0 1px 3px #050916e0, 0 1px 15px #050916bd;
   pointer-events: none;
 }
 .index {

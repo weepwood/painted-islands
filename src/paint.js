@@ -1,5 +1,6 @@
 import { asset } from './assets.js'
 import * as THREE from 'three'
+import { buildLandscape } from './landscape.js'
 import { buildIsland } from './starry/model.js'
 
 export const works = [
@@ -63,6 +64,9 @@ export const layers = [
   '画布',
   '星云笔锋',
   '海鸥',
+  '远空与水面',
+  '远岸与山脊',
+  '近岸与山坡',
 ]
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 function generator(seed) {
@@ -186,6 +190,27 @@ class Strokes {
   }
 }
 
+// Use an independent stream so changes to the island do not relocate
+// the surroundings. Coarser sampling also widens the marks on touch screens.
+export function landscapePieces(work, detail) {
+  const rand = generator(190117)
+  const groups = {}
+  const capacity = work.id === 'starry' ? [67000, 22000, 19000] : [43000, 4000, 15500]
+  buildLandscape(work.id, detail, rand, (id, x, y, z, rgb, length, width, angle) => {
+    const layer = (groups[id] ??= new Strokes(Math.ceil(capacity[id - 15] / detail ** 2)))
+    layer.add(
+      x, y, z,
+      clamp(rgb[0], 0, 255), clamp(rgb[1], 0, 255), clamp(rgb[2], 0, 255),
+      rand(), length, width, angle,
+    )
+  })
+  return Object.entries(groups).map(([id, data]) => ({
+    id: Number(id),
+    geometry: data.geometry(),
+    extension: true,
+  }))
+}
+
 async function starryIsland(work, samples) {
   const [map, painting] = await Promise.all([
     reference(work, 800),
@@ -222,9 +247,9 @@ async function starryIsland(work, samples) {
   const point = (id, p, color, tangent, len, size) => groups[id].surface(p, color, tangent, len, size, rand())
   buildIsland({ source, point, rand, detail })
   const pieces = Object.entries(groups).map(([id, data]) => ({ id: Number(id), geometry: data.geometry() }))
+  pieces.push(...landscapePieces(work, detail))
   return {
     orbital: true,
-    field: { w: 1024, h: 810, rgba: original },
     pieces,
     work,
     width: 752,
@@ -280,7 +305,7 @@ async function painting(work, samples, flat) {
 }
 
 // A concealed continuation of the far surface seals small disocclusions
-// when the viewer moves. Never extrude beyond the hand-traced silhouette.
+// when the viewer moves. Keep this repair inside the original silhouette.
 function backfill(map, groups, rnd, step) {
   const {
     w,
@@ -375,12 +400,7 @@ function backfill(map, groups, rnd, step) {
 export async function sample(work, flat, samples) {
   if (work.id === 'starry' && !flat) return starryIsland(work, samples)
   const diorama = !flat && !work.url
-  const [map, field] = diorama
-    ? await Promise.all([
-        reference(work, samples),
-        load(asset('artworks/' + work.file + '.jpg')).then((image) => paintingPixels(image, work, samples)),
-      ])
-    : [await painting(work, samples, flat)]
+  const map = diorama ? await reference(work, samples) : await painting(work, samples, flat)
   const { w, h, rgba, ids, z, frame } = map
   const [cx, cy, width, height] = frame
   const step = (diorama ? 800 : width) / w
@@ -450,9 +470,9 @@ export async function sample(work, flat, samples) {
     }
   }
   const pieces = Object.entries(groups).map(([key, data]) => ({ id: Number(key), geometry: data.geometry() }))
+  if (diorama) pieces.push(...landscapePieces(work, samples < 600 ? 1.58 : 1))
   return {
     pieces,
-    field: field ?? { w, h, rgba },
     width,
     height,
     flat,
