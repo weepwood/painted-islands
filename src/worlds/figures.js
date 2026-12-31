@@ -1,3 +1,4 @@
+import { lightSlope } from '../lighting.js'
 import { clamp01, mix, tau, tint } from '../starry/terrain.js'
 
 const { ceil, cos, sin, hypot, max, PI } = Math
@@ -37,6 +38,9 @@ export function sites(scene) {
 function tailor(scene, site) {
   const { x, z, floor, h, facing } = site
   const { art, rand, height, detail, point } = scene
+  const [lx, lz] = lightSlope[scene.id]
+  // Local x runs from nose to nape. Mirror the light with the sitter.
+  const sideLight = (x, y, z) => -facing * lx * x + y + lz * z
   const grain = (h > 270 ? 2.45 : h > 160 ? 2.13 : h > 95 ? 1.87 : 1.67) * detail
   const position = ([u, v, w]) => {
     const a = x - u * h * facing, b = z + h * w
@@ -60,11 +64,12 @@ function tailor(scene, site) {
   }
   // A closed sweep, including sharp ledges (hat brim, cuffs and hem).
   // Each row gives height, x/z radii and an optional shift in x/z.
-  function shape(rows, paint, folds = 0, scale = 1, deform) {
+  function shape(rows, paint, folds = 0, scale = 1, canopy) {
     const step = grain * scale
     for (let i = 1; i < rows.length; i++) {
       const [y, r, s, u = 0, v = 0] = rows[i - 1]
       const [Y, R, S, U = 0, V = 0] = rows[i]
+      const rise = Y - y
       const n = max(1, ceil(h * hypot(Y-y, max(Math.abs(R-r), Math.abs(S-s)) + hypot(U-u,V-v)) / step))
       for (let j = i === 1 ? 0 : 1; j <= n; j++) {
         const f = j / n, rx = r + (R-r)*f, rz = s + (S-s)*f
@@ -74,12 +79,26 @@ function tailor(scene, site) {
         for (let k = 0; k < count; k++) {
           const a = tau * (k + start + .34 * (rand()-.5)) / count
           const c = cos(a), b = sin(a)
-          const pleat = folds ? sin(folds*a + level*5) + .34*cos(folds*2*a - 6*level) : 0
-          const flare = 1 + pleat * .024
-          const p = [cx + rx*c*flare, level + (rand()-.5)*step*.32/h, cz + rz*b*flare]
-          if (deform) deform(p)
+          const irregular = (rand() - .5) * step * .32 / h
+          if (canopy) {
+            const p = canopy(rx, a)
+            p[1] += irregular
+            dot(p, paint(level,c,b,a), [c, -.65, b], step, 1)
+            continue
+          }
+          // A sweep's sloping normal distinguishes the lit top of a
+          // brim from its underside and turns the shoulders into the neck.
+          const slope = -(c*c*(R-r) + b*b*(S-s) + c*(U-u) + b*(V-v))
+          const normal = sideLight(c*rise, slope, b*rise) / (hypot(rise, slope) || 1)
+          const phase = folds*a + 3.2*level + .48*sin(3*a + 5*level)
+          const pleat = folds ? sin(phase) + .31*cos(2*phase) : 0
+          const flare = 1 + pleat * (folds === 17 ? .052 : .026)
+          const p = [cx + rx*c*flare, level + irregular, cz + rz*b*flare]
           const rgb = typeof paint === 'function' ? paint(level,c,b) : paint
-          dot(p, rgb, [-b, 0, c], step, .94 + .18*c*facing + .082*b + .097*pleat)
+          const hanging = folds && rise > .01
+          const dir = hanging ? [U-u+(R-r)*c, rise, V-v+(S-s)*b] : [-b, 0, c]
+          const flute = hanging ? .13 * cos(phase) * sideLight(b,0,-c) : 0
+          dot(p, rgb, dir, step, .99 + .34*normal + .12*pleat + flute)
         }
       }
     }
@@ -107,7 +126,7 @@ function tailor(scene, site) {
         const angle = tau*(j+shift)/count
         const normal = side.map((s,k) => s*cos(angle)+other[k]*sin(angle))
         const p = a.map((v,k) => v + axis[k]*t + radius*normal[k])
-        dot(p, rgb, axis, grain, .92 + .19*normal[0]*facing + .13*normal[1]+.04*normal[2])
+        dot(p, rgb, axis, grain, .98 + .30*sideLight(...normal))
       }
     }
   }
@@ -119,7 +138,8 @@ function portrait(model, site, u, y, size, tall, bonnet) {
   const face = site.h > 150 ? skin : mix(skin,site.color,.35)
   const head = (a,b,c) => [u+a*size,y+b*size,c*size]
   oval(head(0,0,0), .041*size,.056*size,.04*size,
-    (v,c) => c > .2 || v > y+.036*size ? hair : face, .69)
+    (v,c) => c > .2 || v > y+.036*size ? hair :
+      tint(face, 1 - .28 * clamp01((v - y) / (.031 * size))), .69)
   oval(head(-.04,-.004,0),.008*size,.01*size,.01*size,face,.76)
   if (site.h > 115) {
     for (const s of [-1,1]) {
@@ -137,29 +157,39 @@ function portrait(model, site, u, y, size, tall, bonnet) {
     v => v > y+.046*size && v < y+.054*size ? (bonnet ? russet : blue) : color, 0, .8)
 }
 
-// A tilted fabric shell with a scalloped edge, ten bowed ribs and a shaft.
+// A tilted fabric shell with a bound edge, ten bowed ribs and a shaft.
 // The underside remains open all the way to the handle.
 function shade(model, small) {
   const { shape, thread } = model
   const radius = small ? .181 : .128, cx = small ? -.025 : .027
   const tilt = small ? -.035 : -.34, lift = small ? .082 : .069
   const cloth = small ? [179,71,41] : [44,49,53]
-  const canopy = (r,c,s) => [cx+radius*r*c, 1-lift*(.26*r+.74*r*r)+tilt*radius*r*c, radius*r*s+.031]
+  // Ten tensioned panels. Both the ribs and the rim lie exactly on
+  // the cloth. Only the fabric between the supporting wires sags.
+  const profile = r => 1 - lift * (.26*r + .74*r*r)
+  const canopy = (r,a) => {
+    const x = radius*r*cos(a)
+    const sag = .012 * sin(PI*r) * (1 - cos(10*a))
+    return [cx+x, profile(r)+tilt*x-sag, radius*r*sin(a)+.031]
+  }
   const grip = [-.095,.592,.087]
   thread(grip,[cx,1.009,.031],.006,hair)
   const rows = []
   for (let j=0;j<=16;j++) {
     const t=j/16
-    rows.push([canopy(t,0,0)[1],radius*t,radius*t,cx,.031])
+    rows.push([profile(t),radius*t,radius*t,cx,.031])
   }
-  shape(rows,(y,c) => tint(cloth,1.1+.09*sin(y*216)+.12*c),10,1,
-    p => { p[1] += tilt*(p[0]-cx) })
+  shape(rows, (y,c,s,a) => {
+    const panel = .5 + .5*cos(10*a)
+    const light = .97 - .32*c + .14*s + .29*panel - .115*sin(10*a)
+    return mix(tint(cloth, light), linen, .10 * panel**4)
+  }, 0, 1, (r,a) => canopy(r/radius,a))
   for (let i=0;i<10;i++) {
     const a = tau*i/10
-    const at = t => canopy(t,cos(a),sin(a))
-    for (let j=0;j<5;j++) thread(at(j/5),at((j+1)/5),.004,tint(cloth,1.48))
+    const at = t => canopy(t,a)
+    for (let j=0;j<5;j++) thread(at(j/5),at((j+1)/5),.004,mix(cloth,linen,.36))
     for (let j=0;j<6;j++) {
-      const edge = k => canopy(1,cos(a+k*tau/60),sin(a+k*tau/60))
+      const edge = k => canopy(1,a+k*tau/60)
       thread(edge(j),edge(j+1),.006,tint(cloth,.71))
     }
   }
@@ -180,7 +210,7 @@ function upright(model, site) {
     shape([[.023,0,0],[.024,width,.098,.008],[.058,width,.1,.008],
       [.305,.105,.092,.018],[.41,.095,.084,bustle ? .031 : .012],
       [.464,bustle ? .084 : .065,.074,bustle ? .03 : .01],[.505,.047,.055],[.514,0,0]],
-    (y,c,b) => y<.043 ? tint(color,.63) : tint(color,.91+.15*y-.1*c+.07*b), 17)
+    (y,c,b) => y<.043 ? tint(color,.63) : tint(color,1.04+.10*y-.08*c+.05*b-.24*clamp01((y-.37)/.1)), 17)
     if (bustle) {
       oval([.069,.439,0],.061,.067,.077,tint(color,.89))
       for (const s of [-1,1]) oval([.066,.481,.042*s],.041,.03,.034,ink)

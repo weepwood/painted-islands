@@ -1,3 +1,4 @@
+import { lightSlope } from '../lighting.js'
 import { height, tau, field, mix, tint, clamp01 } from './terrain.js'
 
 const { sin, cos, ceil, sqrt, pow } = Math
@@ -30,6 +31,8 @@ function cypress(scene, [x, z, h, r, lean], id) {
     : tint(rgb, light)
   const ground = height(x, z)
   const phase = id * 2.17
+  const [lx, lz] = lightSlope.starry
+  const moon = a => lx * cos(a) + lz * sin(a)
   // Wrap colours from the cypress on the canvas around each crown.
   function bark(a, t) {
     const u = 207 + 17 * cos(2 * a + phase + 3 * sin(8 * t + phase)) + 7 * sin(5 * a - 11 * t)
@@ -70,11 +73,14 @@ function cypress(scene, [x, z, h, r, lean], id) {
         0.17 * sin(a * 7 + 4.6 * sin(t * 5 + phase)) +
         0.085 * cos(a * 14 + t * 17) +
         0.071 * sin(a * 21 - t * 26)
-      const light = clamp01(0.38 + 0.16 * cos(a + 0.5) + folds + 0.1 * field(a * 28, p[1] * 0.38) + 0.12 * t)
+      const light = clamp01(0.41 + 0.32 * moon(a) + folds + 0.1 * field(a * 28, p[1] * 0.38) + 0.12 * t)
       let color = mix([10, 19, 38], [34, 86, 76], light)
       color = mix(color, bark(a, b), 0.32)
       if (rand() < 0.075) color = mix(color, [109, 124, 76], light * 0.55)
       if (cos(a + 0.65) > 0.68 && rand() < 0.19) color = mix(color, [47, 97, 127], 0.58)
+      // Cool edge light picks out just the shoulders of the rising lobes.
+      const rim = clamp01((moon(a) + folds - .46) * 2.3) * (.12 + .31 * t)
+      color = mix(color, [82, 137, 160], rim)
       const size = 0.76 + rand() * 0.4
       point(7, p, foliage(color, 0.82 + 0.29 * rand()), dir, step * size * (4.5 + rand() * 3), 2.59 * step)
     }
@@ -85,20 +91,24 @@ function cypress(scene, [x, z, h, r, lean], id) {
       a = tau * rand(),
       k = rand(),
       length = (0.03 + 0.102 * k) * (1 - t * 0.49)
-    const light = clamp01(0.45 + 0.3 * cos(a + 0.6) + rand() * 0.46)
+    // Bow the longer sprays away from the spine, then sweep their tips
+    // upwards. The same derivative turns the oil strokes along each arc.
+    const reach = r * k * (.25 + .48 * k * (1 - t))
+    const light = clamp01(0.43 + 0.47 * moon(a) + rand() * 0.46)
     const color = mix([14, 27, 42], [48, 97, 86], light)
     for (let i = 0; i < 11; i++) {
       const u = i / 11,
         phi = a + 0.31 * u
       const p = trunk(t + u * length, phi)
-      const width = 0.22 * r * sin(u * 2.7) * k + 0.89 * rand()
+      const width = reach * sin(u * 2.24) + 0.89 * rand()
+      const slope = 2.24 * reach * cos(u * 2.24) / (length * h)
       p[0] += cos(phi) * width
       p[2] += sin(phi) * width
       point(
         7,
         p,
-        foliage(mix(color, bark(phi, t + u * length), 0.25), 0.82 + rand() * 0.36),
-        [lean / h - 0.18 * sin(phi), 1, 0.27 * cos(phi)],
+        foliage(mix(color, bark(phi, t + u * length), 0.25), 0.8 + .35 * u * light + rand() * 0.36),
+        [lean / h + slope * cos(phi) - .18 * sin(phi), 1, slope * sin(phi) + .27 * cos(phi)],
         (6 + rand() * 5) * detail,
         (2.8 - u) * detail,
       )

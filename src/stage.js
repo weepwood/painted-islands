@@ -343,6 +343,7 @@ export class Stage {
       uExtension: uniform(0),
       uWork: uniform(works.indexOf(work)),
       uDotted: uniform(work.dots ? 1 : 0),
+      uMist: uniform(tint(work).lerp(rgbVector(themeFor(work).inkRgb), work.night ? .10 : .38)),
       uView: uniform(new THREE.Vector4(1, 0, 1, 0)),
     }
     for (const piece of result.pieces) {

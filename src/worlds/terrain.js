@@ -1,3 +1,4 @@
+import { lightSlope } from '../lighting.js'
 import { sites } from './figures.js'
 import { clamp01, field, mix, tau, tint } from '../starry/terrain.js'
 
@@ -154,19 +155,24 @@ export function terrain(scene) {
     }
   }
   // Rock strata fold inward and close under the centre of the island.
+  const [lx, lz] = lightSlope[id]
   const step = 5.1 * detail
   const count = ceil(tau * 495 / step)
   for (let col = 0; col < count; col++) {
     const a = tau * col / count, c = cos(a), s = sin(a)
     const r = radius(a), h = height(c * r, s * r)
     const [base, low] = rockEdge(a)
+    const facing = c * lx + s * lz
     const n = ceil(hypot(h - low, r - base) / step)
     for (let row = 0; row <= n; row++) {
       const t = row / n
       const seam = sin(39 * a + 1.7 * t) + 0.55 * sin(79 * a - 3 * t)
-      const d = r - t ** 2 * 55 + t * 6 * seam
+      // Fold the bedding planes between the fixed shoreline and the
+      // shared rockEdge. The cap still meets the last row at t = 1.
+      const stratum = sin(22 * t + 2 * sin(9 * a) + .42 * seam)
+      const d = r - t ** 2 * 55 + t * 6 * seam + sin(Math.PI * t) * (4 * stratum + 3 * seam)
       const y = h + (low - h) * t
-      const shade = 1.1 - 0.56 * t + 0.13 * seam + 0.09 * sin(y * 0.42 + 6 * a)
+      const shade = (1.14 - .57 * t + .12 * seam + .15 * stratum) * (1 + .38 * facing)
       const lip = clamp01(1 - (h - y) / (h ? 12 : 18))
       const color = mix(tint(stone, shade), h ? soil : sea, lip * .86)
       mark(5, [c * d, y, s * d], color, step, [s, 0.25 * seam, -c])

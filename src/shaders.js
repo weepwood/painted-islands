@@ -11,6 +11,7 @@ attribute vec3 stroke;
 #ifdef ORBITAL
 attribute vec3 fibre;
 uniform vec4 uView;
+uniform vec3 uMist;
 #ifdef LAMP_COUNT
 uniform vec3 uLamps[LAMP_COUNT];
 #endif
@@ -249,6 +250,20 @@ void main(){
       if(uWork==1 && uPiece==3)color.g+=.02*sun;
     }
   }
+#if defined(ORBITAL) && !defined(IMPORTED)
+  // Depth after both rotations, in scene units. Do not fog the sky a
+  // second time, or fade the lamp, moon and gilded tips into the mist.
+  bool solid=uPiece>=3 && uPiece<=9;
+#ifdef WATERSIDE
+  solid=solid || uPiece==2 || uPiece==15;
+#endif
+  if(solid){
+    float distanceFade=smoothstep(0.,uWork==0?300.:440.,-p.z);
+    float haze=uDotted==1?.16:(uWork==0?.13:.085);
+    color=mix(color,uMist,distanceFade*haze*(1.-.88*warm));
+    size*=1.-.032*distanceFade;
+  }
+#endif
   p.xy-=uFocus;
   p*=uFit;
   size*=uFit;

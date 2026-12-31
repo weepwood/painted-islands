@@ -1,3 +1,4 @@
+import { bakeShadows } from './lighting.js'
 import { buildImport } from './import/world.js'
 import { buildWorld } from './worlds/model.js'
 import { mountainRings } from './starry/landscape.js'
@@ -172,6 +173,7 @@ function starryIsland({ map, detail }) {
   const point = (id, p, color, tangent, len, size) => groups[id].surface(p, color, tangent, len, size, rand())
   buildIsland({ source, point, rand, detail })
   const pieces = Object.entries(groups).map(([id, data]) => ({ id: Number(id), buffers: data.buffers() }))
+  bakeShadows(pieces, 'starry', detail)
   pieces.push(...landscapeBuffers(detail))
   return { pieces, width: 752, height: 614 }
 }
@@ -199,6 +201,7 @@ function riversideIsland({ id, map, detail }) {
     buffers: data.buffers(),
     extension: Number(id) === 15,
   }))
+  bakeShadows(pieces, id, detail)
   return { pieces, lights: world.lights, width: map.frame[2], height: map.frame[3] }
 }
 

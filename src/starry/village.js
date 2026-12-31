@@ -1,3 +1,4 @@
+import { lightSlope } from '../lighting.js'
 import { height, mix, tint, field, clamp01, tau } from './terrain.js'
 const { sin, cos, ceil, abs, max, min, exp } = Math
 // x, z, width, depth, wall height, roof rise, yaw. The last cluster lies
@@ -50,6 +51,8 @@ function cottage(scene, spec, id) {
   const co = cos(yaw),
     si = sin(yaw)
   const local = (x, y, z) => [co * x + si * z, y, -si * x + co * z]
+  const [lx, lz] = lightSlope.starry
+  const moon = ([x, , z]) => x * lx + z * lz
   const level = height(cx, cz) + 1
   const world = (x, y, z) => {
     const bend = 0.76 * sin(0.23 * x + 0.16 * z + 0.05 * y) + 0.48 * cos(y * 0.27 + 0.22 * z)
@@ -77,7 +80,7 @@ function cottage(scene, spec, id) {
       offset = (gable ? halfX : halfZ) * sign
     const uvec = gable ? [0, 0, 1] : [1, 0, 0]
     const normal = gable ? local(sign, 0, 0) : local(0, 0, sign)
-    const light = 0.73 + 0.32 * normal[0] + 0.07 * normal[2] + 0.11 * sin(id + 1.56 * side)
+    const light = 0.86 + .44 * moon(normal) + .065 * sin(id + 1.56 * side)
     const face = (u, y, overhang = 0) =>
       gable ? [ox + offset + overhang * sign, y, oz + u] : [ox + u, y, oz + offset + overhang * sign]
     const put = (u, y, extra, col, dir, len, size) => mark(...face(u, y, extra), col, dir, len, size)
@@ -111,7 +114,11 @@ function cottage(scene, spec, id) {
           697 + 11 * cos(id * 0.7 + y * 0.16),
         )
         col = mix(col, tint(plaster, light), 0.22)
-        if (bevel || y > top - 2.5) col = tint(col, 0.56)
+        // The projecting eave and the stone plinth shade the plaster,
+        // including the gable ends revealed on the far slope.
+        const eave = clamp01(1 - (top - y) / 7)
+        const foot = clamp01(1 - (y - floor) / 9)
+        col = tint(col, bevel ? .61 : 1 - .53 * eave - .31 * foot)
         const j = min(count - 1, Math.floor(((u + half) * count) / (half * 2)))
         const ux = u - (-half + ((j + 0.5) * 2 * half) / count)
         const isDoor = j === door && y < 16
@@ -161,6 +168,7 @@ function cottage(scene, spec, id) {
   for (let side = 0; side < 4; side++) wall(side, w / 2, d / 2, h, side >= 2 ? rise : 0)
   for (const sign of [-1, 1]) {
     const slant = dist(rise, d / 2)
+    const moonward = moon(local(0, 0, sign)) * rise / slant
     const nx = ceil((w + 5) / spacing),
       nz = ceil((slant + 3) / spacing)
     for (let i = 0; i <= nx; i++)
@@ -168,17 +176,19 @@ function cottage(scene, spec, id) {
         const x = (i / nx - 0.5) * (w + 5)
         const v = (j / nz) * (1 + 2.6 / slant)
         const rib = 0.8 * sin(x * 1.4 + sign * 0.311) + 0.28 * sin(v * 34) + 0.65 * sin(x * 0.41 + v * 3)
-        const light = (sign > 0 ? 0.94 : 1.18) + 0.24 * rib + 0.29 * rand() + 0.14 * sin(id * 0.85)
+        const light = 1.10 + .58 * moonward + .22 * rib + .29 * rand() + .1 * sin(id * .85)
         // Sloped blue roofs sampled in the village, wrapped along each gable.
         const tex = pigment(468 + x * 0.83 + 2 * sin(id + v * 5), 666 + 13 * v + 2.3 * cos(x * 0.23 + id))
         let color = tint(mix(roofColor, tex, 0.21), light)
         if ((i + id) % 13 === 0) color = mix(color, [127, 97, 84], 0.43)
         if (rand() > 0.926) color = mix(color, [94, 139, 175], 0.41)
         if (i < 2 || i > nx - 2 || j > nz - 2) color = ink
-        if (j < 2) color = [77, 107, 149]
+        if (j < 2) color = tint([85, 120, 162], 1 + .45 * moonward)
+        const lap = (v * 6) % 1
+        if (j >= 2 && lap < .24) color = tint(color, .75)
         mark(
           x + rand() * 0.32,
-          h + rise * (1 - v) + 0.6 * rand() + 0.14 * rib,
+          h + rise * (1 - v) + 0.6 * rand() + 0.14 * rib + .84 * lap,
           (sign * v * d) / 2,
           color,
           [2.2 * rib, -rise, (sign * d) / 2],
@@ -211,12 +221,18 @@ function cottage(scene, spec, id) {
     oz = 5,
     top = 78
   for (let i = 0; i < 4; i++) wall(i, 9.2, 9.2, top, 0, ox, oz, true)
+  // Each spire face takes light in world coordinates. Flare the lower
+  // courses over the belfry so the stone cornice has a real underside.
   for (let j = 0; j < 74; j++) {
     const rad = 11.5 * (1 - j / 74) ** 1.2 + 0.44
+    const flare = 1 + .21 * clamp01(1 - j / 6)
     for (let i = 0; i < ceil(rad * 7); i++) {
       const a = (tau * i) / ceil(rad * 7)
-      const size = rad / max(abs(sin(a)), abs(cos(a)))
-      const col = mix([20, 31, 68], [85, 116, 165], clamp01(0.52 + 0.38 * cos(a - 0.7) + 0.15 * sin(a * 12)))
+      const size = flare * rad / max(abs(sin(a)), abs(cos(a)))
+      const face = Math.round(a * 4 / tau) * tau / 4
+      const edge = abs(a - face) > .68
+      const light = moon(local(cos(face), 0, sin(face)))
+      const col = mix(ink, [106, 145, 188], clamp01(.43 + .48 * light + (edge ? .32 : 0) + .08 * sin(j)))
       mark(
         ox + size * cos(a),
         top + j,

@@ -1,3 +1,4 @@
+import { lightSlope } from '../lighting.js'
 // Right-handed scene: x east, y up, z south. All elevations, houses and
 // trees share the same continuous ground function, including the hidden north slope.
 const { sin, cos, exp, abs, pow, PI } = Math
@@ -58,7 +59,7 @@ function floorPaint(scene, x, z) {
     color = mix(color, glints > 0.993 ? [164, 175, 91] : [105, 165, 194], 0.78)
   const ao = scene.shade.at(x, z)
   let tone = (0.98 + 0.088 * v + 0.063 * w + 0.37 * (rand() - 0.5)) * ao
-  const sun = height(x - 2, z + 2) - height(x + 2, z - 2)
+  const sun = height(x - 2, z + 1) - height(x + 2, z - 1)
   tone *= 1 + sun * 0.046
   const light = scene.shade.light(x, z)
   color = tint(color, tone)
@@ -104,13 +105,16 @@ export function terrain(scene) {
     const [x, z] = rim(a),
       [x1, z1] = rim(a + 0.008)
     const top = height(x, z)
+    const [lx, lz] = lightSlope.starry
+    const face = (lx * (z1 - z) - lz * (x1 - x)) / Math.hypot(x1 - x, z1 - z)
     const base = -69 + 4 * field(0.16 * x, 0.18 * z) + 2 * cos(29 * a)
     const count = Math.ceil((top - base) / (2 * detail))
     for (let k = 0; k <= count; k++) {
       const t = clamp01((k + 0.36 * (rand() - 0.5)) / count)
       const band = t + 0.041 * sin(11 * a + t * 3) + 0.012 * sin(28 * a + t * 6)
       const ridge = 0.41 * sin(band * 28) + 0.32 * cos(band * 68) + 0.17 * sin(band * 170)
-      const r = 1 - 0.024 * t - 0.055 * t ** 6 + 0.007 * ridge + 0.006 * (rand() - 0.5)
+      const ledge = sin(PI * t) * (.016 * ridge + .019 * sin(17 * a + 2 * t))
+      const r = 1 - .024 * t - .055 * t ** 6 + ledge + .006 * (rand() - .5)
       const y = top + (base - top) * t
       const shade =
         0.5 + 0.38 * cos(3 * a + 0.2) + 0.21 * field(x * 0.56, y * 0.35) + 0.18 * sin(31 * a + t * 2)
@@ -125,7 +129,7 @@ export function terrain(scene) {
         [79, 121, 150],
         0.24 * clamp01(ridge) + 0.51 * exp(-t * 24) + 0.28 * exp(-((band - 0.68) ** 2) * 1200),
       )
-      const tone = (0.81 + 0.34 * rand()) * (1 - 0.27 * t)
+      const tone = (.92 + .34 * rand() + .32 * face + .16 * ridge) * (1 - .34 * t)
       point(
         5,
         [x * r, y, z * r],

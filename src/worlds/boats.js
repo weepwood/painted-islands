@@ -1,3 +1,4 @@
+import { lightSlope } from '../lighting.js'
 import { coast } from './terrain.js'
 import { mix, tint } from '../starry/terrain.js'
 
@@ -14,6 +15,7 @@ export function boat(scene, u, v, length, beam, skew, sail = 0) {
   const wood = garden ? [92, 68, 51] : [21, 32, 60]
   const trim = garden ? [210, 166, 108] : [109, 133, 150]
   const height = beam * 0.84
+  const [lx, lz] = lightSlope[id]
   for (let i = 0; i <= n; i++) {
     const t = 2 * i / n - 1
     const dx = length * t / 2
@@ -23,17 +25,27 @@ export function boat(scene, u, v, length, beam, skew, sail = 0) {
     for (const side of [-1, 1]) {
       for (let j = 0; j <= ceil(y / step); j++) {
         const h = j / ceil(y / step)
-        const p = [x + dx, h * y, centre + side * w * (0.54 + 0.46 * h)]
+        // A narrow waterline, flared bilge and rolled gunwale. Follow
+        // the derivative of the sheer and the changing half-beam in x.
+        const flare = .46 + .54 * h + .14 * sin(PI*h)
+        const p = [x + dx, h * y, centre + side * w * flare]
+        const slope = skew - side * flare * 4 * t * beam / length
+        const tangent = [1, 2.88 * height * h * t**3 / length, slope]
         const uv = [art.U(p[0]), art.V(p[1], p[2])]
         const color = art.layer(...uv) === 9 ? mix(wood, art.rgb(...uv), side > 0 ? .84 : .26) : wood
-        mark(9, p, h === 1 ? trim : tint(color, .72 + h * .26 + side * .1), step, [1, 0, skew])
+        const light = side * (lz - slope * lx)
+        const rail = tint(trim, 1.08 + .25 * light + .15 * sin(15*t))
+        const planks = tint(color, .58 + .46 * h + .22 * light)
+        mark(9, p, h === 1 ? rail : planks, step, tangent)
       }
     }
     const seat = abs(t) < .8 && abs(sin(PI * 4 * t)) < .16
     const inside = w * (seat ? .94 : .78)
     for (let j = -inside; j <= inside; j += step) {
-      mark(9, [x + dx, (seat ? .91 : .52) * y, centre + j],
-        seat ? tint(trim,.84) : tint(wood,.8), step, [0,0,1])
+      const edge = inside ? abs(j) / inside : 0
+      const level = seat ? .88 : .38 + .19 * edge**2
+      const paint = seat ? tint(trim, .94 - .29 * edge) : tint(wood, .84 - .31 * edge)
+      mark(9, [x + dx, level * y, centre + j], paint, step, seat ? [0,0,1] : [1,0,skew])
     }
     if (i === 0 || i === n) {
       line(9, [x + dx,0,centre], [x + dx,y + beam * .42,centre], step * 1.76, trim)

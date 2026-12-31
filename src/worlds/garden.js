@@ -63,10 +63,18 @@ export function garden(scene) {
       const r = max(0.6, rx * cos(b))
       const y = centre + ry * sin(b)
       ring(7, x + lean, y, z, r, r * 0.84, spacing, (p, c, s) => {
+        // Stagger leaf masses above the forks, leaving cooler pockets
+        // between them. Fade the displacement out at both poles.
+        const clump = cos(b) * (sin(8*c + 5*s + 3*b + u) + .44*cos(13*s - 8*b))
         const a = art.U(p[0]), v = art.V(p[1], p[2])
         const pigment = v > 0 && v < 28 && art.layer(a, v) === 7
           ? art.rgb(a, v) : art.pigment(7, u + 14 * (rand() - 0.5), 2 + 9 * rand())
-        const light = 0.96 + 0.21 * sin(b) - 0.17 * c + 0.07 * s + .085 * sin(8 * c + 5 * s + 3 * b) + 0.18 * (rand() - 0.5)
+        // Displace after pigment lookup so the same reference pixels
+        // and random stream still feed all the figures and boats.
+        p[1] += ry * .115 * clump
+        p[0] += c * r * .065 * clump
+        p[2] += s * r * .054 * clump
+        const light = 1 + .31 * sin(b) + cos(b) * (-.24 * c + .09 * s) + .15 * clump + .18 * (rand() - .5)
         return tint(pigment, light)
       }, a => 1 + 0.072 * sin(7 * a + 4 * b) + 0.037 * cos(13 * a - 9 * b) + 0.035 * rand())
     }
