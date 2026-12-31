@@ -1,5 +1,5 @@
 import { mix, tint } from '../starry/terrain.js'
-import { walkers } from './geometry.js'
+import { walkers } from './figures.js'
 import { boat } from './boats.js'
 
 const { cos, sin, abs, min, max } = Math
@@ -37,9 +37,13 @@ export function river(scene) {
       return tint(wall, 0.84 + 0.23 * b)
     }
     box(6, x, low, front - d / 2, w, high - low, d, paint, 2.48 * detail)
+    const ridge = front - d / 2
+    line(6, [x - w / 2, roof + 1, ridge], [x + w / 2, roof + 1, ridge], 3, tint(wall,1.32))
     for (const sign of [-1, 1]) {
+      const eave = ridge + sign * (d / 2 + 1)
+      line(6, [x - w / 2, high, eave], [x + w / 2, high, eave], 3, slate)
       face(6, [x - w / 2, roof, front - d / 2], [w, 0, 0], [0, high - roof, sign * d / 2],
-        2.9 * detail, () => tint(wall, 0.62 + rand() * 0.32))
+        2.9 * detail, () => tint(wall, .69 + sign * .16 + rand() * .32))
     }
     for (const end of [-1, 1]) {
       for (let y = high; y < roof; y += detail * 1.75) {
@@ -61,7 +65,8 @@ export function river(scene) {
     line(6, [x, 0, z], [x, y, z], 2, slate)
     for (let i = 0; i < 47 / detail ** 2; i++) {
       const a = rand() * Math.PI * 2, r = rand() * 4.6
-      mark(6, [x + r * cos(a), y + r * sin(a), z + 1], tint(gold, 1.19 - r * 0.08), 1.35 * detail)
+      const dz = (rand() - .5) * 4
+      mark(6, [x + r * cos(a), y + r * sin(a), z + dz], tint(gold, 1.19 - r * 0.08), 1.35 * detail)
     }
   }
   boat(scene, 16.7, 72.3, 153, 12, -0.29)

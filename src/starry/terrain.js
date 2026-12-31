@@ -135,22 +135,22 @@ export function terrain(scene) {
         4.94 * detail,
       )
     }
-    // Down-facing cap, stitched to the same irregular boundary.
-    for (let k = 0; k <= 1.015; k += 0.016 * detail) {
-      if (j % Math.max(1, Math.floor(2.4 / Math.max(0.05, 1 - k)))) continue
-      const factor = Math.max(0, 1 - k)
-      const y = base * factor - 95 * k + 1.5 * sin(25 * k)
-      point(
-        5,
-        [x * 0.917 * factor, y, z * 0.917 * factor],
-        tint(
-          [17 + rand() * 10, 27 + rand() * 13, 51 + rand() * 20],
-          0.77 + 0.14 * sin(k * 46 + 5 * cos(5 * a)) + 0.15 * field(x * 0.3, z * 0.4),
-        ),
-        [x1 - x, 0, z1 - z],
-        11 * detail,
-        9 * detail,
-      )
+  }
+  // Equidistant, staggered rings keep the underside dense between spokes.
+  const rows = Math.ceil(62 / detail)
+  for (let row = 0; row <= rows; row++) {
+    const f = 1 - row / rows
+    const cols = Math.max(1, Math.ceil(440 * f / detail))
+    const shift = rand()
+    for (let j = 0; j < cols; j++) {
+      const a = tau * (j + shift) / cols
+      const [x, z] = rim(a)
+      const base = -69 + 4 * field(.16 * x, .18 * z) + 2 * cos(29 * a)
+      const y = base * f - 96 * (1 - f) + 1.5 * sin(25 * f)
+      const ore = [17 + rand() * 10, 27 + rand() * 13, 51 + rand() * 20]
+      point(5, [x * .921 * f, y, z * .921 * f],
+        tint(ore, .79 + .13 * sin(f * 46 + 5 * cos(5 * a)) + .1 * f),
+        [-sin(a), 0, cos(a)], 12 * detail, 10 * detail)
     }
   }
 }

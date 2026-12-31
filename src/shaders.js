@@ -1,12 +1,10 @@
 import { towerX, towerZ } from './worlds/beacon.js'
-import { cloudMotion } from './motion/clouds.js'
-import { nocturneMotion, ribbonMotion } from './motion/nocturne.js'
 
 export const brushVertex = /* glsl */ `
-uniform float uTime, uPhase, uFit, uPulse, uZoom, uSpace;
+uniform float uTime, uFit, uZoom;
 uniform vec2 uFocus;
 uniform float uExtension;
-uniform int uPiece, uWork, uFamily, uRole, uDotted;
+uniform int uPiece, uWork, uDotted;
 attribute vec3 origin;
 attribute vec4 ink;
 attribute vec3 stroke;
@@ -19,22 +17,20 @@ uniform vec3 uLamps[LAMP_COUNT];
 #endif
 varying vec2 uvStroke;
 varying vec3 rgb;
-varying vec3 info;
+varying vec2 info;
 const float PI=3.14159265;
 float hash(float f) {
   vec3 t=fract(vec3(f)*vec3(.1031,.1030,.0973));
   t+=dot(t,t.yzx+33.33);
   return fract((t.x+t.y)*t.z);
 }
-float bell(float p){return 4.*p*(1.-p);}
 void main(){
   float id=float(gl_InstanceID)+float(uPiece)*245.7;
-  float a=ink.a, b=hash(id+1.4), c=hash(id+12.9), d=hash(id+37.3);
+  float a=ink.a, b=hash(id+1.4), c=hash(id+12.9);
   vec3 p=origin;
   vec3 color=ink.rgb;
   vec2 size=stroke.xy;
   float angle=stroke.z,alpha=1.;
-  float moving=0.;
   float time=uTime;
   float glow=0.;
 #ifdef ORBITAL
@@ -57,7 +53,7 @@ void main(){
     tangent=vec3(1.,sign(origin.x)*(.87-1.5*wing+1.5*flap*wing),0.);
     size*=span;
   }else if(uPiece==11){
-    float theta=time*.82+2.86;
+    float theta=time*.68+2.86+.06*sin(.77*time);
     vec2 lamp=vec2(${towerX}.0,${towerZ}.0);
     vec2 ray=vec2(cos(theta),sin(theta));
     vec2 offset=p.xz-lamp;
@@ -65,18 +61,34 @@ void main(){
     p.xz=lamp+ray*offset.x+vec2(-ray.y,ray.x)*offset.y;
     p.y+=sin(time*1.9+17.*a)*spread*2.5;
     float core=smoothstep(.37,.82,color.b);
-    float density=(1.-smoothstep(.4,1.,spread))*(.22+.38*core);
+    float grazing=abs(dot(ray,uView.xy));
+    float density=(1.-smoothstep(.4,1.,spread))*(.22+.38*core)*(.58+.42*grazing);
     alpha=density*(.88+.12*sin(time*1.25+p.y*.11+p.x*.027));
     tangent=vec3(ray.x,0.,ray.y);
     glow=.16+.38*core;
   }else if(uPiece==9){
-    p.y+=1.1*sin(time*1.2+p.x*.02);
+    p.y+=.83*sin(time*1.2+p.x*.012+p.z*.019);
   }else if(uPiece==7){
-    p.x+=sin(time*1.09+p.x*.022)*smoothstep(0.,170.,p.y)*2.4;
+    // Branches and leaves share a bend; only the tips flutter.
+    float h=smoothstep(16.,218.,p.y);
+    float gust=sin(.92*time-.014*p.x+.009*p.z);
+    float rustle=sin(1.83*time-.061*p.x+.042*p.y+.027*p.z);
+    p.xz+=h*vec2(3.32*gust+.87*rustle,1.32*gust);
+    p.y+=h*.58*rustle;
+    color*=1.+h*(.041*rustle+.028*gust);
+  }else if(uPiece==3 && uWork==1){
+    float wind=sin(.93*time-.031*p.x+.024*p.z+sin(.078*p.z));
+    float blade=smoothstep(.17,.44,color.g-color.b)*(.36+.64*a);
+    p.xz+=vec2(1.42,.6)*wind*blade;
+    color*=1.+.082*blade*wind;
   }else if(uPiece==4){
     float glint=sin(1.92*time+.125*p.z+.01*p.x+1.5*sin(.041*p.x));
     p.y+=.67*sin(time*1.25+p.z*.11+p.x*.027)+.31*glint;
-    p.x+=.75*sin(time*.86+p.z*.13);
+    float current=sin(time*.89+p.z*.117-.014*p.x);
+    p.xz+=vec2(1.52*current+.62*glint,.84*glint);
+    tangent.z+=.18*current;
+    size.x*=1.+.12*glint;
+    color+=vec3(.093,.107,.096)*smoothstep(.77,1.,glint)*smoothstep(.47,.95,a);
 #ifdef LAMP_COUNT
     // The reflected column lies between each quay light and the eye.
     // Project onto the horizontal viewing axes before the camera rotation.
@@ -136,7 +148,11 @@ void main(){
     float arch=1.-smoothstep(.76,1.,edge+.065*(a-.5)+.024*sin(.07*p.y));
     arch*=smoothstep(-84.,-10.,p.y+10.*sin(.048*p.x));
     alpha*=mix(arch,1.,smoothstep(.73,1.,uZoom));
-    if(uWork==2)p.x+=1.5*sin(time*.32+p.x*.005);
+    if(uWork==1 || uWork==2){
+      float drift=sin(time*.25+.008*p.y+.003*p.x);
+      p.x+=drift*(uWork==2?5.1:2.35);
+      color*=1.+.029*drift;
+    }
   }
 #else
   if(uPiece<=2||uPiece==10||uPiece==13){
@@ -155,6 +171,14 @@ void main(){
       tangent.y*=.69;
     }
     p.y+=12.+(uView.w-.433)*92.;
+    // Travel along the local projected streamline of each painted whorl.
+    if(uPiece==2){
+      float ripple=sin(.68*time+.028*p.y+.013*p.x);
+      float flow=fract(.112*time+a);
+      float weight=sin(flow*PI);
+      p.xy+=tangent.xy*(1.75*ripple+3.3*weight*(flow-.5));
+      color*=1.+.039*ripple+.047*weight;
+    }
     p.z-=340.;
   }else{
     p.yz=tilt*p.yz;
@@ -164,22 +188,29 @@ void main(){
 #endif
   float projection=length(tangent.xy);
   angle=projection<.01?0.:atan(tangent.y,tangent.x);
-  size.x=mix(size.y,size.x,.26+.74*projection);
+  // An end-on fibre loses its long axis. Preserve a rounded dab at the
+  // same centre instead of rotating a long sliver through a singularity.
+  size.x=mix(size.y,size.x,min(1.,projection*1.09));
+#ifdef IMPORTED
+  if(uPiece==21)size.x=min(size.x,1.68*size.y);
+#endif
+  if(uPiece!=5 && uPiece!=8 && uPiece!=6)
+    size*=1.+.023*sin(time*1.19+6.283*a+.037*origin.x+.021*origin.z);
 #endif
   float wave=sin(time*1.25+p.y*.11+p.x*.027);
   float warm=smoothstep(.65,.95,color.r)*smoothstep(.56,.92,color.g);
   if(uPiece!=11 && uPiece!=12 && uPiece!=14){
     if(uPiece==13){
-      float flow=fract(.21*time+.003*p.x+.003*p.y+a);
+      float flow=fract(.163*time+.003*p.x+.003*p.y+a);
       float weight=sin(flow*PI);
-      p.xy+=vec2(cos(angle),sin(angle))*(flow-.5)*13.;
+      p.xy+=vec2(cos(angle),sin(angle))*(flow-.5)*22.;
       alpha*=.91*weight;
       color*=1.+.11*wave;
     }
     if(uPiece==4)color*=1.+wave*(.025+warm*.11);
     if(uPiece==7&&uWork==0) {
       float height=smoothstep(-65.,200.,p.y);
-      p.x+=height*(1.9*sin(.78*time+.018*p.y)+1.2*sin(1.32*time+.04*p.x));
+      p.x+=height*(2.23*sin(.78*time+.018*p.y)+1.2*sin(1.32*time+.04*p.x));
       angle+=.024*height*sin(.86*time+.016*p.y);
     }
     if(uWork==0 && (uPiece==3 || uPiece==6)){
@@ -193,7 +224,7 @@ void main(){
     }
     if(uPiece==10||(uPiece==6&&uWork==0)||uWork==3){
       float flicker=.5+.5*sin(time*1.9+p.x*.049+p.y*.018);
-      glow+=warm*(.06+.145*flicker+uPulse*.2);
+      glow+=warm*(.06+.145*flicker);
       if(uPiece==10){
         float hot=smoothstep(.80,.98,color.r);
         glow+=.12*hot*flicker;
@@ -221,43 +252,14 @@ void main(){
   p.xy-=uFocus;
   p*=uFit;
   size*=uFit;
-  bool enter=uRole==1;
-  float t=uPhase;
-  if(uRole>=0){
-
-    // All flight paths share one reference scale, even when the two
-    // paintings have different aspect ratios or the screen is narrow.
-    p/=uSpace;
-    size/=uSpace;
-    if(uFamily==0){
-      ${cloudMotion}
-    }else if(uFamily==1){
-      ${nocturneMotion}
-    }else if(uFamily==3){
-      ${ribbonMotion}
-    }else{
-      // Short, reversible wind sweep between the canvas and island.
-      float local=enter?1.-t:t;
-      float q=smoothstep(.02+.21*(p.x/820.+.5)+.063*a,.68,local);
-      moving=q;
-      p.x+=q*(94.+165.*(b-.5))*(enter?-1.:1.);
-      p.y+=q*(sin(p.x*.012+q*4.)*86.+90.*(a-.5));
-      p.z+=q*180.*(c-.5);
-      angle=mix(angle,.45*cos(p.x*.012+q*4.),q);
-      size*=vec2(1.+q*2.1,1.-q*.42);
-      alpha*=1.-smoothstep(.12,.95,q);
-    }
-    p*=uSpace;
-    size*=uSpace;
-  }
-  rgb=color*(1.+glow*(1.-moving));
-  info=vec3(alpha,a,moving);
+  rgb=color*(1.+glow);
+  info=vec2(alpha,a);
   uvStroke=position.xy*2.;
   float cs=cos(angle),sn=sin(angle);
   vec2 offset=mat2(cs,sn,-sn,cs)*(position.xy*size);
   vec4 view=modelViewMatrix*vec4(p,1.);
   // The strokes face the viewer, so camera zoom must scale their footprint
-  // as well as their centres. Keep the designed transition brush sizes.
+  // as well as their centres.
   view.xy+=offset*uZoom;
   gl_Position=projectionMatrix*view;
   if(alpha<.009) gl_Position=vec4(2.,2.,0.,1.);
@@ -265,7 +267,6 @@ void main(){
 `
 
 // Surrounding surfaces stay in the same object space as the hero strokes.
-// Their short fade leaves the middle of a transition to the existing flights.
 export const landscapeVertex = /* glsl */ `
 uniform float uTime, uFit, uZoom, uExtension;
 uniform int uPiece, uWork;
@@ -276,7 +277,7 @@ attribute vec4 ink;
 attribute vec3 stroke;
 varying vec2 uvStroke;
 varying vec3 rgb;
-varying vec3 info;
+varying vec2 info;
 void main(){
   vec3 p=origin;
   vec2 size=stroke.xy;
@@ -312,14 +313,14 @@ void main(){
   gl_Position=projectionMatrix*view;
   uvStroke=position.xy*2.;
   rgb=ink.rgb*light;
-  info=vec3(alpha,ink.a,0.);
+  info=vec2(alpha,ink.a);
 }
 `
 
 export const brushFragment = /* glsl */ `
 varying vec2 uvStroke;
 varying vec3 rgb;
-varying vec3 info;
+varying vec2 info;
 uniform int uDotted;
 void main(){
   vec2 st=uvStroke;
@@ -328,7 +329,7 @@ void main(){
   // Width derivatives soften subpixel fibres at a distance.
   float edge;
   float textureLight;
-  if(uDotted==1 && info.z<.18) {
+  if(uDotted==1) {
     edge=dot(st,st)+.104*sin(st.x*9.+seed)*sin(st.y*8.-seed);
     textureLight=.078*st.y+.032*sin(st.x*4.+seed);
   }else{

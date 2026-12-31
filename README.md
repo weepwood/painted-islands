@@ -2,7 +2,7 @@
 
 [**打开交互画廊**](https://weepwood.github.io/painted-islands/) · [本地图片 3D 方案与实测](docs/IMPORT_3D_PLAN.md) · [四画三维纵深与验收](docs/DEPTH_PLAN.md) · [多角度对照](outputs/Depth-overview.jpg) · [场景设计与导出指南](docs/rendering.md) · [部署记录](https://github.com/weepwood/painted-islands/actions/workflows/pages.yml)
 
-用 Three.js、WebGL 2 和 Web Audio 把四幅油画绘制成可交互的笔触粒子。默认镜头进入画中，星空、山脊与近处的水面都由粒子铺到视口四边。缩小可看浮岛全貌。拖动画面绕过《星月夜》的柏树和钟楼，从背坡看村庄的窗灯。按右方向键，笔触会从当前视角升起，聚成云团，再落入修拉的《大碗岛的星期天下午》。
+用 Three.js、WebGL 2 和 Web Audio 把四幅油画绘制成可交互的笔触粒子。默认镜头进入画中，星空、山脊与近处的水面都由粒子铺到视口四边。缩小可看浮岛全貌。拖动画面绕过《星月夜》的柏树和钟楼，从背坡看村庄的窗灯。按右方向键，当前视角里的笔触会沿弧线散开，逐片落成修拉《大碗岛的星期天下午》的草地、阳伞和游人。
 
 画面会根据作品气质加入克制的近景笔触和远景空气透视。星月夜是旋涡流光，大碗岛是点彩光斑，灯塔是海雾横扫，罗讷河是金色波光。静置片刻后镜头才会轻轻呼吸，拖动、缩放或按键会立即让位。页面的画框铭牌、进度线、按钮和弹窗会随作品切换深蓝金、绿金、海雾青铜或金蓝主题。粗指针设备使用更小的前景实例预算，减少动态效果会关闭这些运动。
 
@@ -27,7 +27,7 @@
 | V | 浮岛与原画粒子视图互换 |
 | G | 浏览全部作品 |
 | 空格或播放键 | 启动轮播，暂停或继续当前动画 |
-| 转场时拖动底部细线 | 停在对应进度，反复查看笔触运动。按空格继续。日景云团约 5.2 秒，夜景旋涡 3 秒，原画扫过 1.45 秒，金蓝水面 2.8 秒 |
+| 转场时拖动底部细线 | 停在对应进度，反复查看笔触运动。按空格继续。选回出发画可以原路倒放。日景 2.15 秒，夜景旋涡 2.3 秒，原画 1.15 秒，入夜 2.1 秒，减少动态时淡化 0.32 秒 |
 | 右上角声波按钮 | 开关环境声。默认静音，转场风声与光效使用同一时间曲线 |
 | 导入 | 读取本地 JPG、PNG 或 WebP 并进入三维浮岛。图片只在当前页面中使用，刷新后清除 |
 
@@ -38,6 +38,12 @@
 这套自动估深适合轮廓清楚、主体与背景有色差的图片。人物、建筑和地面按图像线索分层，被挡住的部分从相邻区域补色。单图无法确定真实距离和背面，细线、倒影和复杂纹理有时会分到错误的层。无需下载模型，离线 HTML 可直接导入。单个文件上限 64 MiB、4800 万像素。页面保留缩小后的副本，累计上限 64 MiB。
 
 [四幅原作重新导入的六个视角](outputs/Import-paintings.jpg) · [风景、人物、建筑与抽象图](outputs/Import-examples.jpg) · [内置河面与灯束](outputs/Import-light.jpg)
+
+## 环绕与切画对照
+
+[大碗岛的九个机位](outputs/View-garden.jpg) · [伞下人物](outputs/View-figures.jpg) · [灯塔](outputs/View-beacon.jpg) · [罗讷河](outputs/View-river.jpg) · [星月夜](outputs/View-starry.jpg)
+
+[粒子转场关键帧](outputs/Transition-keyframes.jpg) · [旧版与新版对照](outputs/Transition-comparison.jpg) · [环绕审计](docs/VIEW_QUALITY_PLAN.md) · [转场取舍](docs/TRANSITION_PLAN.md)
 
 ## 本地运行
 
@@ -52,7 +58,7 @@ npm run dev
 
 在浏览器里打开终端显示的本地地址。执行 `npm test` 检查分层、三维结构和镜头行为，`npm run build` 生成静态站点，`npm run preview` 预览构建结果。
 
-`npm run offline` 会在本地生成内嵌资源的 `outputs/Painted-Islands.html`。执行 `npm run depth` 并按终端提示打开本地导出页，可重新渲染四幅画各五个机位并查看测量结果。静帧、视频和离线文件按需生成，详见[导出指南](docs/rendering.md#静帧视频与离线导出)。
+`npm run offline` 会在本地生成内嵌资源的 `outputs/Painted-Islands.html`。执行 `npm run depth` 并按终端提示打开本地导出页，可重新渲染四幅画各五个机位并查看测量结果。执行 `npm run quality` 可按新机位导出 36 张环绕图和 28 张切画帧。静帧、视频和离线文件按需生成，详见[导出指南](docs/rendering.md#静帧视频与离线导出)。
 
 ## 项目结构
 

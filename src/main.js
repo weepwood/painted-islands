@@ -1,4 +1,4 @@
-import {transitionFor,durations,pulseAt} from './motion/timeline.js'
+import { advance, durations, pulseAt, redirect, reducedDuration, transitionFor } from './motion/timeline.js'
 import { galleryBytes, localArtwork } from './import/local.js'
 import { localPreview } from './import/preview.js'
 import { asset } from './assets.js'
@@ -35,6 +35,7 @@ let elapsed = 0,
   rest = 0,
   lastTime = 0,
   noticeTimer,
+  loading = null,
   queued = null,
   idleTimer
 
@@ -108,8 +109,7 @@ function label(i, plane, animate = true, theme = true) {
       ],
       { duration: 610, easing: 'cubic-bezier(.18,.72,.25,1)' },
     )
-  byId('painting').setAttribute('aria-pressed', plane)
-  byId('island').setAttribute('aria-pressed', !plane)
+  selectMode(plane)
   stageElement.setAttribute(
     'aria-label',
     work.zh + (plane ? '，原画粒子' : '，粒子浮岛') + '。拖动旋转，滚轮放大后拖动平移，双击复位',
@@ -196,40 +196,41 @@ async function change(i, plane = flat) {
   // A local image can finish decoding while the view picker is open.
   if (viewpoints.open) viewpoints.close()
   if (busy) {
-    queued = { i, plane }
+    queued = { i, flat: plane }
     return
   }
   if (transition) {
-    if (transition.i === i && transition.flat === plane) {
-      paused = false
-      playState()
-      return
-    }
-    finish()
+    Object.assign(transition, redirect(transition, { i: index, flat }, i, plane))
+    paused = false
+    selectMode(destination().flat)
+    playState()
+    return
   }
   if (index === i && flat === plane) {
     stage.reset()
     return
   }
   busy = true
+  loading = { i, flat: plane }
   paused = false
   try {
     const next = await stage.prepare(works[i], plane)
-    const family = transitionFor(stage.current,next)
+    const family = transitionFor(stage.current, next)
     transition = {
       i,
       flat: plane,
       family,
       progress: 0,
-      duration: reduced ? 0.65 : durations[family],
+      duration: reduced ? reducedDuration : durations[family],
+      direction: 1,
+      pending: null,
       labelled: false,
     }
     mainElement.dataset.transitionFamily = String(family)
     stage.transition(next, family)
     seek.hidden = false
-    seek.value = 0
-    byId('painting').setAttribute('aria-pressed', plane)
-    byId('island').setAttribute('aria-pressed', !plane)
+    setProgress(0)
+    selectMode(plane)
     playState()
     rest = 0
   } catch (error) {
@@ -238,49 +239,60 @@ async function change(i, plane = flat) {
     playing = false
     playState()
   } finally {
+    loading = null
     busy = false
     if (queued) {
       const pending = queued
       queued = null
-      change(pending.i, pending.plane)
+      change(pending.i, pending.flat)
     }
   }
 }
+function selectMode(plane) {
+  byId('painting').setAttribute('aria-pressed', plane)
+  byId('island').setAttribute('aria-pressed', !plane)
+}
+function destination() {
+  return queued ?? loading ?? transition?.pending ?? (transition?.direction === 1 ? transition : { i: index, flat })
+}
 function finish() {
-  const finished = transition
-  stage.setCurrent(stage.arriving)
-  index = finished.i
-  flat = finished.flat
-  if (!finished.labelled) label(index, flat, false)
+  const { direction, pending } = transition
+  if (direction === 1) {
+    stage.setCurrent(stage.arriving)
+    index = transition.i
+    flat = transition.flat
+  } else {
+    stage.setCurrent(stage.current)
+  }
   transition = null
   delete mainElement.dataset.transitionFamily
-  applyTheme(works[index])
+  label(index, flat, false)
   seek.hidden = true
-  rest = 0
+  rest = pulse = 0
   playState()
+  if (pending) change(pending.i, pending.flat)
 }
 function move(direction) {
-  const current = queued?.i ?? transition?.i ?? index
-  change((current + direction + works.length) % works.length, queued?.plane ?? transition?.flat ?? flat)
+  const target = destination()
+  change((target.i + direction + works.length) % works.length, target.flat)
 }
 function setProgress(t, manual = false) {
   const tr = transition
   if (!tr) return
   tr.progress = clamp(t, 0, 1)
   applyTheme(works[index], works[tr.i], tr.progress)
-  const showNext = tr.progress >= (tr.family === 0 ? 0.49 : 0.5)
+  const showNext = tr.progress >= .5
   if (showNext !== tr.labelled) {
     label(showNext ? tr.i : index, showNext ? tr.flat : flat, !manual && tr.i !== index, false)
     tr.labelled = showNext
-    byId('painting').setAttribute('aria-pressed', tr.flat)
-    byId('island').setAttribute('aria-pressed', !tr.flat)
+    selectMode(destination().flat)
   }
-  pulse = pulseAt(tr.family,tr.progress)
+  pulse = reduced ? 0 : pulseAt(tr.family, tr.progress)
   if (!manual) seek.value = Math.round(tr.progress * 1000)
   seek.style.setProperty('--played', tr.progress * 100 + '%')
   seek.setAttribute('aria-valuetext', Math.round(tr.progress * 100) + '%')
   stage.dirty = true
-  if (tr.progress >= 1 && !manual) finish()
+  if (!manual && tr.progress === (tr.direction === 1 ? 1 : 0)) finish()
 }
 function render(now) {
   const dt = lastTime ? clamp((now - lastTime) * 0.001, 0, 0.1) : 0
@@ -289,10 +301,10 @@ function render(now) {
   const halted = paused || obscured
   orbitState(dt, halted)
   if (!halted) {
-    elapsed += dt
+    if (!transition) elapsed += dt
     pulse = 0
     if (transition) {
-      setProgress(transition.progress + dt / transition.duration)
+      setProgress(advance(transition, dt))
     } else if (playing && !busy) {
       rest += dt
       if (rest >= dwell) move(1)
@@ -318,7 +330,7 @@ function browse() {
   list.replaceChildren()
   works.forEach((work, i) => {
     const button = document.createElement('button')
-    button.setAttribute('aria-current', i === (transition?.i ?? index))
+    button.setAttribute('aria-current', i === destination().i)
     const preview = document.createElement('div')
     preview.className = 'preview'
     const image = new Image()
@@ -334,7 +346,7 @@ function browse() {
     button.append(preview, title, caption)
     button.onclick = () => {
       dialog.close()
-      change(i, transition?.flat ?? flat)
+      change(i, destination().flat)
     }
     list.append(button)
   })
@@ -351,7 +363,7 @@ async function importFile(file) {
     const custom = await localArtwork(file, 'local-' + works.length, galleryBytes - importedBytes)
     importedBytes += custom.bytes
     works.push(custom)
-    label(transition?.i ?? index, transition?.flat ?? flat, false)
+    byId('total').textContent = two(works.length)
     notice('')
     await change(works.length - 1, false)
   } catch (error) {
@@ -381,8 +393,8 @@ function bind() {
   byId('next').onclick = () => move(1)
   byId('prev').onclick = () => move(-1)
   byId('play').onclick = togglePlay
-  byId('island').onclick = () => change(transition?.i ?? index, false)
-  byId('painting').onclick = () => change(transition?.i ?? index, true)
+  byId('island').onclick = () => change(destination().i, false)
+  byId('painting').onclick = () => change(destination().i, true)
   byId('home').onclick = () => stage.reset()
   byId('all').onclick = browse
   byId('close').onclick = () => dialog.close()
@@ -435,7 +447,7 @@ function bind() {
       e.preventDefault()
       togglePlay()
     }
-    if (e.key.toLowerCase() === 'v') change(transition?.i ?? index, !(transition?.flat ?? flat))
+    if (e.key.toLowerCase() === 'v') change(destination().i, !destination().flat)
     if (e.key.toLowerCase() === 'r' || e.key === 'Escape') stage.reset()
     if (e.key.toLowerCase() === 'g') browse()
   }
@@ -488,6 +500,7 @@ function bind() {
     notice('正在恢复图形上下文…')
   })
   stage.canvas.addEventListener('webglcontextrestored', () => {
+    if (stage.flow) stage.flow.ready = false
     stage.dirty = true
     notice('')
   })

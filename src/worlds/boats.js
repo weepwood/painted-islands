@@ -1,5 +1,5 @@
 import { coast } from './terrain.js'
-import { tint } from '../starry/terrain.js'
+import { mix, tint } from '../starry/terrain.js'
 
 const { abs, ceil, sin, PI } = Math
 
@@ -25,13 +25,18 @@ export function boat(scene, u, v, length, beam, skew, sail = 0) {
         const h = j / ceil(y / step)
         const p = [x + dx, h * y, centre + side * w * (0.54 + 0.46 * h)]
         const uv = [art.U(p[0]), art.V(p[1], p[2])]
-        const color = art.layer(...uv) === 9 ? art.rgb(...uv) : wood
-        mark(9, p, h === 1 ? trim : tint(color, 0.86 + h * 0.17), step, [1, 0, skew])
+        const color = art.layer(...uv) === 9 ? mix(wood, art.rgb(...uv), side > 0 ? .84 : .26) : wood
+        mark(9, p, h === 1 ? trim : tint(color, .72 + h * .26 + side * .1), step, [1, 0, skew])
       }
     }
-    for (let j = -w; j <= w; j += step) {
-      const seat = !garden && abs(sin(PI * 4 * t)) < 0.13
-      mark(9, [x + dx, (seat ? 0.91 : 0.52) * y, centre + j], seat ? trim : wood, step)
+    const seat = abs(t) < .8 && abs(sin(PI * 4 * t)) < .16
+    const inside = w * (seat ? .94 : .78)
+    for (let j = -inside; j <= inside; j += step) {
+      mark(9, [x + dx, (seat ? .91 : .52) * y, centre + j],
+        seat ? tint(trim,.84) : tint(wood,.8), step, [0,0,1])
+    }
+    if (i === 0 || i === n) {
+      line(9, [x + dx,0,centre], [x + dx,y + beam * .42,centre], step * 1.76, trim)
     }
   }
   if (!sail) {
@@ -58,7 +63,9 @@ export function boat(scene, u, v, length, beam, skew, sail = 0) {
       const billow = 4 * sin(PI * t) * (1 - (b / length) ** 2)
       const p = [x + b, y, z + 0.32 * b + billow]
       const rgb = art.pigment(9, art.U(p[0]), art.V(y, p[2]))
-      mark(9, p, tint(rgb, 1.06), step, [0, 1, 0])
+      const canvas = mix(rgb, [234,220,184], .52)
+      mark(9, p, tint(canvas, .98 + .16*sin(PI*t)), step, [0, 1, 0])
+      mark(9, [p[0],y,p[2] - 1], tint(canvas, .81), step, [0, 1, 0])
     }
   }
 }

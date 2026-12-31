@@ -73,7 +73,7 @@ function checkSky(scene) {
       const yaw = n * PI / 4
       const view = new Vector4(cos(yaw), sin(yaw), cos(pitch), sin(pitch))
       for (const [w, h] of [[1600, 900], [600, 600], [390, 844]]) {
-        const fit = subjectFit(w, h, scene, view.w) * 0.982
+        const fit = subjectFit(w, h, scene, view.w, 1, view.x) * 0.982
         const focus = subjectFocus(new Vector2(), w, h, scene, fit, view, 1)
         const cells = new Uint16Array(12 * 12)
         for (let i = 0; i < sky.length; i += 3) {

@@ -1,25 +1,30 @@
 export const clouds = 0, nocturne = 1, canvas = 2, ribbon = 3
+export const durations = [2.15, 2.3, 1.15, 2.1]
+export const reducedDuration = .32
 
-export function transitionFor(from,to){
- if(from.framed||to.framed)return canvas
- if(!to.work.night)return clouds
- return from.work.night ? nocturne : ribbon
+export function transitionFor(from, to) {
+  if (from.framed || to.framed) return canvas
+  if (!to.work.night) return clouds
+  return from.work.night ? nocturne : ribbon
 }
 
-// The hand-off remains long enough to read the brush flight while keeping
-// navigation lively. These are the public timings used by the progress UI.
-export const durations=[5.2,3.0,1.45,2.8]
-export function pulseAt(family,t){
-  const wave = Math.sin(Math.PI*t)
-  if(family===clouds)return wave*(.69+.30*Math.sin(4*Math.PI*t))
-  if(family===ribbon)return wave*(.80+.20*Math.sin(3*Math.PI*t+.5))
-  if(family===nocturne)return wave*(.83+.17*Math.cos(8*Math.PI*t))
+export function pulseAt(family, t) {
+  const wave = Math.sin(Math.PI * t)
+  if (family === clouds) return wave * (.84 + .16 * Math.sin(4 * Math.PI * t))
+  if (family === ribbon) return wave * (.8 + .2 * Math.sin(3 * Math.PI * t + .5))
+  if (family === nocturne) return wave * (.83 + .17 * Math.cos(8 * Math.PI * t))
   return wave
 }
 
-// These windows cover the full cross-fades in the shader. Outside them
-// we can skip a whole painting on the GPU, including its depth writes.
-export function visibleAt(family,t,enter){
-  const [first,last]=[[.296,.333],[.43,.58],[.27,.73],[.41,.58]][family]
-  return enter?t>=first:t<=last
+// A new request for an endpoint just changes the sign of the same clock.
+// For a third painting land on the nearer endpoint before allocating it.
+export function redirect(tr, from, i, flat) {
+  if (from.i === i && from.flat === flat) return { direction: -1, pending: null }
+  if (tr.i === i && tr.flat === flat) return { direction: 1, pending: null }
+  return { direction: tr.progress < .5 ? -1 : 1, pending: { i, flat } }
+}
+
+export function advance(tr, dt) {
+  const duration = tr.pending ? Math.min(.46, tr.duration) : tr.duration
+  return Math.min(1, Math.max(0, tr.progress + dt * tr.direction / duration))
 }

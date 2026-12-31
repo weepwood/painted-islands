@@ -7,11 +7,18 @@ export function immersion(zoom) {
   return t * t * (3 - 2 * t)
 }
 
-export function subjectFit(width, height, picture, elevation = 0, zoom = 1) {
+export function subjectFit(width, height, picture, elevation = 0, zoom = 1, yawCos = 1) {
   if (picture.framed) return Math.min(width / picture.width, height / picture.height)
 
   // Leave enough overscan for the 1.8% breathing motion.
-  const cover = 1.03 * Math.max(width / picture.width, height / picture.height)
+  let cover = 1.03 * Math.max(width / picture.width, height / picture.height)
+  if (picture.work?.id === 'garden') {
+    // The parasol swings up and out as the painter's foreground becomes
+    // the far side. Ease out of the reference crop on the oblique views.
+    const orbit = Math.min(1, (1 - yawCos) * 1.34)
+    const room = Math.max(width / 961, height / 635)
+    cover += (room - cover) * orbit * orbit * (3 - 2 * orbit)
+  }
   if (zoom >= 1) return cover
 
   // Include the diagonal of the shore, the tree tops and the rock skirt.
@@ -66,6 +73,18 @@ export function subjectFocus(out, width, height, picture, fit, view, amount) {
     // At full overview the entire mass is centred, including its underside.
     x *= view.x
     y = y * Math.max(0, view.x) - lift - 115 * tilt
+    if (picture.work.id === 'garden') {
+      // Follow only the part of the canopy that would cross the crop.
+      // A quarter turn moves this landmark roughly half a frame vertically.
+      const sinYaw = view.y ?? 0
+      const across = 244 * view.x + 334 * sinYaw
+      const depth = 334 * view.x - 244 * sinYaw
+      const crown = 407 * Math.sqrt(1 - view.w ** 2) - depth * view.w
+      const margin = .43 * width / fit
+      const track = Math.min(1, (1 - view.x) * 12)
+      x += track * (Math.max(across - margin, Math.min(across + margin, x)) - x)
+      y += track * Math.max(0, crown - .425 * height / fit - y)
+    }
     const centre = picture.world.centre(view.w)
     return out.set(x * amount, y * amount + centre * (1 - amount))
   }

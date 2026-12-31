@@ -15,6 +15,7 @@ export function settings(mode) {
   const duration = orbit ? orbitPeriod : 32
   return {
     depth: mode === 'depth',
+    quality: mode === 'quality',
     orbit,
     movie: orbit || mode === 'movie',
     fps,
@@ -23,3 +24,13 @@ export function settings(mode) {
     filename: orbit ? 'Starry-Night-360.mp4' : 'Painted-Islands.mp4',
   }
 }
+
+// Keep this survey independent of the historical depth comparison above.
+export const qualityViews = [
+  ['front', 0], ['left', -45], ['right', 45], ['side', 90],
+  ['reverse', -90], ['back', 180], ['above', 0, .57],
+  ['island', -37, .42, .73], ['low', -18, -.63, .73],
+]
+export const qualityPairs = [[0, 1], [0, 3], [1, 0], [3, 3, true]]
+export const qualityPhases = [0, .1, .3, .5, .7, .9, 1]
+export const qualityName = (i, j, phase) => 'flow-' + i + '-' + j + '-' + Math.round(phase * 100)

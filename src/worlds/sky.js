@@ -6,7 +6,10 @@ const { sin, cos, ceil, max, min, abs, PI } = Math
 // the painting, keeping the rest of the vault at a coarser angular pitch.
 export function sky({ id, art, detail, mark, rand }) {
   const night = id === 'river', garden = id === 'garden'
-  const radius = 648, step = 8.2 * detail
+  // A wider rear crop keeps the parasol on screen. Extend the garden
+  // vault beyond the new corners while keeping its angular sampling cost.
+  const radius = garden ? 844 : 648
+  const step = (garden ? 9.55 : 6.7) * detail
   const rows = ceil(PI * radius / step)
   for (let row = 0; row < rows; row++) {
     const latitude = PI * ((row + 0.5) / rows - 0.5)
@@ -30,7 +33,8 @@ export function sky({ id, art, detail, mark, rand }) {
             rgb = art.rgb(u, v)
             layer = region
           } else if (garden) {
-            rgb = art.pigment(1, 0.7 + rand() * 10, rand() * 7.5)
+            const mist = .5 + .25 * sin(17*b + 2*sin(6*a)) + .13*cos(19*a - 9*b)
+            rgb = mix(art.pigment(1, .7 + rand()*10, rand()*7.5), [234,225,195], mist * .59)
           } else {
             const t = clamp01(0.45 - p[1] / 310)
             const base = night ? mix([22, 44, 86], [68, 114, 150], t)
@@ -39,7 +43,7 @@ export function sky({ id, art, detail, mark, rand }) {
             const fallback = tint(base, wash)
             const fade = p[2] > 0 ? 1 : clamp01(max(0, -u, u - 100, -v, v - 43) / 18)
             rgb = fade === 1 ? fallback : mix(art.pigment(1, u, min(37, max(0, v))), fallback, fade)
-            if (night && fade > 0.6 && rand() > 0.996 && b > -0.5) {
+            if (night && fade > 0.6 && rand() > 0.995 && b > -0.65) {
               rgb = [249, 209, 116]
               layer = 10
             }

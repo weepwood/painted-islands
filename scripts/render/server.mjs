@@ -3,9 +3,9 @@ import { execFileSync } from 'node:child_process'
 import { writeFile, mkdir, mkdtemp, rm, rename } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-import { depthViews, settings } from './settings.js'
+import { depthViews, settings, qualityViews, qualityPairs, qualityPhases, qualityName } from './settings.js'
 
-const { depth, orbit, movie, fps, duration, frameCount, filename } = settings(process.argv[2])
+const { quality, depth, orbit, movie, fps, duration, frameCount, filename } = settings(process.argv[2])
 if (movie) execFileSync('ffmpeg', ['-version'])
 await mkdir('outputs', { recursive: true })
 const folder = movie ? await mkdtemp('outputs/.frames-') : 'outputs'
@@ -28,9 +28,13 @@ const stills = [
 const depthStills = ['starry', 'garden', 'beacon', 'river'].flatMap(id =>
   depthViews.map(([name]) => 'depth-' + id + '-' + name),
 )
+const qualityStills = [
+  ...['starry', 'garden', 'beacon', 'river'].flatMap(id => qualityViews.map(([name]) => id + '-' + name)),
+  ...qualityPairs.flatMap(([i, j]) => qualityPhases.map(t => qualityName(i, j, t))),
+]
 const expected = movie
   ? ['wind', ...Array.from({ length: frameCount }, (_, i) => String(i).padStart(4, '0'))]
-  : depth ? depthStills : stills
+  : quality ? qualityStills : depth ? depthStills : stills
 let count = 0
 let writing = false
 
@@ -144,4 +148,4 @@ const server = await createServer({
   ],
 })
 await server.listen()
-console.log('请用浏览器打开', origin + '/scripts/render/' + (depth ? '?depth' : orbit ? '?orbit' : movie ? '?movie' : ''))
+console.log('请用浏览器打开', origin + '/scripts/render/' + (quality ? '?quality' : depth ? '?depth' : orbit ? '?orbit' : movie ? '?movie' : ''))

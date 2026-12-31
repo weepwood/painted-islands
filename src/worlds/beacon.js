@@ -12,7 +12,8 @@ function lighthouse({ art, spindle, box, detail, line, point, rand }) {
   const lamp = art.Y(4.5, z)
   const paint = (p, c, s) => {
     const u = art.U(p[0]), v = art.V(p[1], p[2])
-    const plaster = art.layer(u, v) === 6 ? art.rgb(u, v) : stone
+    const plaster = s > .28 && art.layer(u, v) === 6 ? art.rgb(u, v) : stone
+    if (p[1] > 34 && p[1] < cap - 12 && Math.abs(c) < .18 && p[1] % 44 < 12) return iron
     return tint(plaster, 1 - 0.17 * c + 0.04 * s)
   }
   // Breakwater, footing, tapered masonry, balcony and glazed lantern.
@@ -28,6 +29,8 @@ function lighthouse({ art, spindle, box, detail, line, point, rand }) {
     const a = i * Math.PI / 6
     const post = (r, y) => [x + r * cos(a), y, z + r * sin(a)]
     line(6, post(16, cap), post(16, cap + 6), 1.25, iron)
+    const next = a + Math.PI / 6
+    line(6, post(16, cap + 6), [x + 16 * cos(next), cap + 6, z + 16 * sin(next)], 1.38, iron)
     if (i % 2 === 0) line(6, post(8, cap), post(8, lamp + 7), 1.45, iron)
   }
   for (let i = 0; i < 2400; i++) {
@@ -59,13 +62,28 @@ function pier({ art, height, face, line, box, spindle, detail }) {
     const paint = (p, side, a, b) => {
       const u = art.U(p[0]), v = art.V(p[1], p[2])
       if (side === 'front' && art.layer(u, v) === 6) return art.rgb(u, v)
-      const plank = 0.86 + 0.11 * sin(p[1] * 0.59) + 0.055 * sin(a * 97)
-      if (side !== 'base' && b > 0.35 && b < 0.72 && (a * 4) % 1 > 0.56) return [62, 59, 53]
+      if (side === 'base' || side === 'top') return timber
+      const plank = .91 + .09 * sin(p[1] * .59) + .055 * sin(a * 97)
+      const bay = a * (side === 'back' ? 4 : 3) % 1
+      if (b < .06 || b > .92 || bay < .05) return timber
+      if (b > .33 && b < .73 && bay > .26 && bay < .79) {
+        if (b < .38 || b > .69 || abs(bay - .52) < .044) return [173, 149, 115]
+        return b < .51 ? [64, 67, 63] : [80, 96, 97]
+      }
       return tint(tile, plank * (side === 'west' ? 1.2 : 0.87))
     }
     box(6, x, floor, front - d / 2, w, eaves - floor, d, paint, 2.55 * detail)
     box(6, x, floor - 6, front - d / 2, w + 8, 7, d + 8, () => timber)
+    line(6, [x, eaves + rise + 2, back - 6], [x, eaves + rise + 2, front + 6], 4, timber)
     for (const side of [-1, 1]) {
+      const edge = x + side * (w / 2 + 6)
+      line(6, [edge, eaves - 5, back - 5], [edge, eaves - 5, front + 5], 5, timber)
+      const post = x + side * (w / 2 - 12)
+      line(6, [post, floor - 12, back], [post, floor - 12, front], 5, timber)
+      line(6, [post, height(post, back) + 9, back], [post, floor - 8, front], 3.6, timber)
+      for (const z of [front + 5, back - 5]) {
+        line(6, [x, eaves + rise, z], [edge, eaves - 4, z], 5, timber)
+      }
       face(6, [x, eaves + rise, back - 5], [side * (w / 2 + 6), -rise - 4, 0], [0, 0, d + 10],
         2.45 * detail, p => tint(tile, (side === 1 ? 0.79 : 1.27) + 0.11 * sin(p[2] * 0.56)))
     }

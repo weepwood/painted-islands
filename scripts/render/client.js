@@ -1,15 +1,16 @@
-import { pulseAt,transitionFor } from '/src/motion/timeline.js'
+import { durations, pulseAt, transitionFor } from '/src/motion/timeline.js'
 import { Stage } from '/src/stage.js'
 import { Sound } from '/src/audio.js'
 import { works } from '/src/paint.js'
 import { measure } from '../depth/measure.js'
-import { depthViews, settings } from './settings.js'
+import { depthViews, settings, qualityViews, qualityPairs, qualityPhases, qualityName } from './settings.js'
 const line = document.querySelector('p')
 const stage = new Stage(document.getElementById('frame'))
 stage.renderer.debug.onShaderError=(gl,program,vertex,fragment)=>{throw new Error([gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment),gl.getProgramInfoLog(program)].filter(Boolean).join(" "))}
-const { depth, movie, orbit, fps, duration, frameCount } = settings(location.search.slice(1))
+const { quality, depth, movie, orbit, fps, duration, frameCount } = settings(location.search.slice(1))
 stage.samples = 724
-if (depth) stage.resize(1600, 900, 1)
+if (quality) stage.resize(1000, 625, 1)
+else if (depth) stage.resize(1600, 900, 1)
 else stage.resize(orbit ? 1296 : 1080, orbit ? 1080 : 900, movie ? 1 : 1.4)
 async function take(name, time, progress = 0) {
   const pulse=pulseAt(stage.family,progress)
@@ -21,7 +22,29 @@ async function take(name, time, progress = 0) {
 }
 async function run() {
   const scene = (i, flat = false) => stage.prepare(works[i], flat)
-  if (depth) {
+  if (quality) {
+    for (const [i, work] of works.entries()) {
+      stage.setCurrent(await scene(i))
+      const pitch = stage.current.world?.pitch
+      for (const [name, degrees, tilt = 0, zoom = 1] of qualityViews) {
+        const offset = pitch ? Math.max(.11 - pitch, Math.min(1.08 - pitch, tilt)) : tilt
+        stage.angle.set(degrees * Math.PI / 180, offset)
+        stage.aim.copy(stage.angle)
+        stage.zoom = stage.targetZoom = zoom
+        stage.noteInteraction()
+        await take(work.id + '-' + name, 1.6)
+      }
+    }
+    for (const [i, j, flat = false] of qualityPairs) {
+      stage.setCurrent(await scene(i))
+      stage.frameOrbit(0, true)
+      stage.draw(1.6, 0)
+      const next = await scene(j, flat)
+      stage.transition(next, transitionFor(stage.current, next))
+      for (const phase of qualityPhases) await take(qualityName(i, j, phase), 1.6, phase)
+      stage.setCurrent(next)
+    }
+  } else if (depth) {
     const survey = {}
     for (const [i, work] of works.entries()) {
       stage.setCurrent(await scene(i))
@@ -76,11 +99,12 @@ async function run() {
     const shots = orbit
       ? []
       : [
-          [68, 176, 1, 0],
-          [298, 176, 2, 0],
-          [533, 94, 3, 1],
-          [661, 44, 3, 2, true],
-        ]
+          [68, 1, 0],
+          [298, 2, 0],
+          [533, 3, 3],
+          [661, 3, 2, true],
+        ].map(([start, destination, family, flat]) =>
+          [start, Math.round(durations[family] * fps), destination, family, flat])
     const context = new OfflineAudioContext(1, duration * 48000, 48000)
     const sound = new Sound()
     sound.start(context)
@@ -102,6 +126,7 @@ async function run() {
     })
     if (!sent.ok) throw Error('导出环境声失败')
     stage.setCurrent(await scene(0))
+    let worldTime = 0
     for (let i = 0; i < frameCount; i++) {
       let progress = 0
       if (orbit) {
@@ -114,7 +139,8 @@ async function run() {
         if (i === start + length) stage.setCurrent(stage.arriving)
         if (i >= start && i < start + length) progress = (i - start) / length
       }
-      await take(String(i).padStart(4, '0'), i / fps, progress)
+      await take(String(i).padStart(4, '0'), worldTime, progress)
+      if (!stage.arriving) worldTime += 1 / fps
     }
   }
   line.textContent = '已完成全部导出'

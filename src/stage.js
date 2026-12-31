@@ -1,4 +1,4 @@
-import { visibleAt } from './motion/timeline.js'
+import { Flow } from './motion/flow.js'
 import * as THREE from 'three'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
@@ -31,7 +31,8 @@ export class Stage {
     this.canvas = this.renderer.domElement
     host.appendChild(this.canvas)
     this.composer = new EffectComposer(this.renderer)
-    this.composer.addPass(new RenderPass(this.scene, this.camera))
+    this.paintPass = new RenderPass(this.scene, this.camera)
+    this.composer.addPass(this.paintPass)
     this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.34, 0.58, 0.96)
     this.composer.addPass(this.bloom)
     this.reducedMotion = matchMedia('(prefers-reduced-motion:reduce)').matches
@@ -148,11 +149,9 @@ export class Stage {
           fog: uniform(rgbVector(themeFor(works[0]).fogRgb)),
           style: uniform(works[0].atmosphere),
           opacity: uniform(this.reducedMotion ? 0 : 0.12),
-          transition: uniform(0),
-          pulse: uniform(0),
         },
         vertexShader: `
-          uniform float time, style, opacity, transition;
+          uniform float time, style, opacity;
           uniform vec2 viewport;
           attribute vec3 origin, brush;
           attribute vec4 brushSeed;
@@ -161,14 +160,14 @@ export class Stage {
           void main(){
             seed=brushSeed.x*31.7+brushSeed.y*7.1;
             vec2 p=origin.xy*viewport*.58;
-            float drift=sin(time*.11+seed)*(.8+transition*.9);
+            float drift=sin(time*.11+seed)*.8;
             float sweep=cos(time*.07+seed*1.7);
             if(style<.5){
               vec2 r=p;
-              float spin=.032*sin(time*.16+seed)+.015*transition;
+              float spin=.032*sin(time*.16+seed);
               p=r+vec2(-r.y,r.x)*spin+vec2(sweep*8.,drift*13.);
             }else if(style<1.5){
-              p+=vec2(sweep*11.,drift*8.)+vec2(transition*26.*(origin.y+.2),0.);
+              p+=vec2(sweep*11.,drift*8.);
             }else if(style<2.5){
               p.x+=time*3.2+origin.y*30.;
               p.y+=sin(time*.18+origin.x*4.+seed)*9.;
@@ -187,7 +186,7 @@ export class Stage {
           }`,
         fragmentShader: `
           uniform vec3 accent, pigment, fog;
-          uniform float style, opacity, transition, pulse;
+          uniform float style, opacity;
           varying vec2 vMark;
           varying float seed, glow;
           void main(){
@@ -206,11 +205,10 @@ export class Stage {
             if(edge>1.) discard;
             float softness=1.-smoothstep(.45,1.,edge);
             float alpha=opacity*(.44+.22*glow)*softness;
-            if(style<1.5) alpha*=.82+.18*sin(seed+transition*6.);
+            if(style<1.5) alpha*=.82+.18*sin(seed);
             if(style>1.5) alpha*=.72;
             vec3 color=mix(pigment,accent,.48+.22*sin(seed));
             if(style>1.5) color=mix(fog,accent,.25+.25*glow);
-            color*=1.+pulse*.14;
             gl_FragColor=vec4(color,alpha);
           }`,
         transparent: true,
@@ -250,6 +248,7 @@ export class Stage {
     camera.position.z = 7 * Math.max(this.viewWidth, this.viewHeight)
     camera.far = 2 * camera.position.z
     camera.updateProjectionMatrix()
+    this.flow?.resize(this.canvas.width, this.canvas.height)
     this.limitPan(this.pan, this.zoom)
     this.limitPan()
     this.dirty = true
@@ -271,17 +270,12 @@ export class Stage {
     if (result.imported) defines.IMPORTED = 1
     else if (result.world) defines.WATERSIDE = 1
     const shared = {
-      uPhase: uniform(0),
       uTime: uniform(0),
-      uPulse: uniform(0),
       uZoom: uniform(1),
       uFit: uniform(1),
       uFocus: uniform(new THREE.Vector2()),
       uExtension: uniform(0),
-      uSpace: uniform(1),
-      uFamily: uniform(0),
       uWork: uniform(works.indexOf(work)),
-      uRole: uniform(-1),
       uDotted: uniform(work.dots ? 1 : 0),
       uView: uniform(new THREE.Vector4(1, 0, 1, 0)),
     }
@@ -335,10 +329,23 @@ export class Stage {
     }
   }
   setCurrent(set) {
+    if (this.flow) {
+      this.flow.dispose()
+      this.flow = null
+      this.paintPass.scene = this.scene
+      if (set === this.arriving) {
+        this.angle.set(0, 0)
+        this.pan.set(0, 0)
+        this.zoom = 1
+      }
+      this.aim.copy(this.angle)
+      this.targetPan.copy(this.pan)
+      this.targetZoom = this.zoom
+      this.noteInteraction()
+    }
     this.root.clear()
     this.root.add(set.group)
     set.group.visible = true
-    set.shared.uRole.value = -1
     this.current = set
     this.arriving = null
     this.releaseUnused()
@@ -348,15 +355,21 @@ export class Stage {
     target.group.visible = true
     this.arriving = target
     this.family = family
-    this.current.shared.uRole.value = 0
-    target.shared.uRole.value = 1
-    this.current.shared.uFamily.value = target.shared.uFamily.value = family
-    // Preserve the departure angle if a transition starts at the back.
-    // The new painting has its own independent orientation.
-    if (this.current.orbital) this.angle.set(0, 0)
-    this.reset()
+    // Keep the camera where it was when the visitor left. The destination
+    // has its own canonical view and cancelling restores this exact framing.
+    this.turning = false
+    this.aim.copy(this.angle)
+    this.targetPan.copy(this.pan)
+    this.targetZoom = this.zoom
+    this.flow = new Flow(this.coarsePointer, this.reducedMotion)
+    this.flow.resize(this.canvas.width, this.canvas.height)
+    this.flow.uniforms.family.value = family
+    this.flow.time = this.lastTime ?? 0
+    this.flow.idle = this.lastIdle ?? 0
+    this.dirty = true
   }
   reset() {
+    if (this.flow) return
     this.noteInteraction?.()
     this.turning = false
     this.targetZoom = 1
@@ -372,6 +385,7 @@ export class Stage {
     pan.y = clamp(pan.y, -y, y)
   }
   zoomAt(ratio, clientX, clientY) {
+    if (this.flow) return
     this.noteInteraction?.()
     const next = clamp(this.targetZoom * ratio, minZoom, maxZoom)
     const offset = new THREE.Vector2(
@@ -410,6 +424,7 @@ export class Stage {
     this.dirty = true
   }
   drag(dx, dy, rotate = false) {
+    if (this.flow) return
     this.noteInteraction?.()
     if (this.targetZoom > 1.02 && !(this.canOrbit && rotate)) {
       this.targetPan.x += dx / this.unit
@@ -432,78 +447,84 @@ export class Stage {
       Math.abs(this.zoom - this.targetZoom) < 0.0001
     )
   }
-  draw(time, dt, progress, pulse) {
-    const { current, arriving, root } = this
-    if (!current) return
-    if (!this.reducedMotion) this.motionIdle = Math.min(6, this.motionIdle + dt)
-    const idle = this.reducedMotion ? 0 : THREE.MathUtils.smoothstep(this.motionIdle, 1.2, 3.4)
-    const blend = arriving ? progress : 0
-    const arc = Math.sin(Math.PI * blend)
-    const damping = 1 - Math.exp(-dt * (this.canOrbit ? 12 : 7.8))
-    this.angle.lerp(this.aim, damping)
-    this.pan.lerp(this.targetPan, damping)
-    this.zoom += (this.targetZoom - this.zoom) * damping
-    const flatness = THREE.MathUtils.lerp(+current.flat, +(arriving?.flat ?? current.flat), blend)
-    const drift = 1 - flatness
-    const driftWeight = current.orbital?Math.min(1,blend*5):arriving?.orbital?Math.min(1,(1-blend)*5):1
-    root.rotation.y = this.canOrbit
-      ? 0
-      : this.angle.x + idle * driftWeight * drift * (0.038 * Math.sin(time * 0.265) + arc * 0.086)
-    root.rotation.x =
-      this.canOrbit ? 0 : this.angle.y + idle * driftWeight * drift * (0.018 * Math.sin(time * 0.36) - arc * 0.045)
-    root.position.y = this.pan.y + idle * drift * 1.8 * Math.sin(time * 0.31)
-    root.position.x = this.pan.x + idle * drift * 1.4 * Math.cos(time * 0.27)
-    const breathe = 1 + idle * drift * 0.018 * Math.sin(time * 0.41)
-    root.scale.setScalar(this.zoom * breathe * (1 - arc * (this.family === 0 ? 0.095 : 0.066)))
+  frame(set, time, idle, destination = false) {
+    const { root } = this
+    const zoom = destination ? 1 : this.zoom
+    const yaw = destination ? 0 : this.angle.x
+    const tilt = destination ? 0 : this.angle.y
+    const drift = set.flat ? 0 : idle
+    root.rotation.y = set.orbital ? 0 : yaw
+    root.rotation.x = set.orbital ? 0 : tilt
+    root.position.y = (destination ? 0 : this.pan.y) + drift * 1.8 * Math.sin(time * .31)
+    root.position.x = (destination ? 0 : this.pan.x) + drift * 1.4 * Math.cos(time * .27)
+    root.scale.setScalar(zoom * (1 + drift * .018 * Math.sin(time * .41)))
     this.dust.material.uniforms.time.value = time
-    this.dust.material.uniforms.color.value.copy(current.accent)
-    if (arriving) this.dust.material.uniforms.color.value.lerp(arriving.accent, blend)
-    this.sky.hue.value.copy(current.tint)
-    if (arriving) this.sky.hue.value.lerp(arriving.tint, blend)
-    this.sky.fog.value.copy(current.fog)
-    if (arriving) this.sky.fog.value.lerp(arriving.fog, blend)
-    this.sky.haze.value = 0.21 + (current.work.dots ? 0.05 : 0) + (arriving ? arc * 0.08 : 0)
-    this.sky.shadow.value = (1 - flatness) * 0.34
-    const atmosphereUniforms = this.atmosphere.material.uniforms
-    atmosphereUniforms.time.value = time
-    atmosphereUniforms.accent.value.copy(current.accent)
-    atmosphereUniforms.pigment.value.copy(current.ink)
-    atmosphereUniforms.fog.value.copy(current.fog)
-    if (arriving) {
-      atmosphereUniforms.accent.value.lerp(arriving.accent, blend)
-      atmosphereUniforms.pigment.value.lerp(arriving.ink, blend)
-      atmosphereUniforms.fog.value.lerp(arriving.fog, blend)
+    this.dust.material.uniforms.color.value.copy(set.accent)
+    this.sky.hue.value.copy(set.tint)
+    this.sky.fog.value.copy(set.fog)
+    this.sky.haze.value = set.work.dots ? .26 : .21
+    this.sky.shadow.value = set.flat ? 0 : .34
+    const air = this.atmosphere.material.uniforms
+    air.time.value = time
+    air.accent.value.copy(set.accent)
+    air.pigment.value.copy(set.ink)
+    air.fog.value.copy(set.fog)
+    air.style.value = set.work.atmosphere || 0
+    air.opacity.value = this.reducedMotion ? 0 : .105
+
+    const u = set.shared
+    if (set.orbital) {
+      const pitch = (set.world?.pitch ?? .448) + tilt
+      u.uView.value.set(Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch))
     }
-    atmosphereUniforms.style.value = arriving && blend >= 0.5 ? arriving.work.atmosphere || 0 : current.work.atmosphere || 0
-    atmosphereUniforms.transition.value = arriving ? arc : 0
-    atmosphereUniforms.pulse.value = pulse
-    atmosphereUniforms.opacity.value = this.reducedMotion ? 0 : 0.105 + (arriving ? arc * 0.09 : 0) + pulse * 0.025
-    const amount = immersion(this.zoom)
-    for (const set of [current, arriving]) {
-      if (!set) continue
-      const u = set.shared
-      if (set.orbital && (set === arriving || !arriving)) {
-        const yaw = arriving ? 0 : this.angle.x
-        const pitch = (set.world?.pitch ?? 0.448) + (arriving ? 0 : this.angle.y)
-        u.uView.value.set(Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch))
+    u.uTime.value = time
+    u.uZoom.value = zoom
+    const view = u.uView.value
+    const amount = immersion(zoom)
+    u.uFit.value = subjectFit(this.viewWidth, this.viewHeight, set, view.w, zoom, view.x)
+    subjectFocus(u.uFocus.value, this.viewWidth, this.viewHeight, set, u.uFit.value, view, amount)
+    u.uExtension.value = amount
+    for (const mesh of set.extensions) mesh.visible = amount > .01
+  }
+  captureEndpoints() {
+    const { flow, renderer, current, arriving } = this
+    const previous = renderer.getRenderTarget()
+    try {
+      for (const [i, set] of [current, arriving].entries()) {
+        current.group.visible = i === 0
+        arriving.group.visible = i === 1
+        this.frame(set, flow.time, i === 0 ? flow.idle : 0, i === 1)
+        renderer.setRenderTarget(flow.targets[i])
+        renderer.render(this.scene, this.camera)
       }
-      u.uTime.value = time
-      u.uPhase.value = progress
-      u.uPulse.value = pulse
-      u.uZoom.value = this.zoom
-      const elevation = set.orbital ? u.uView.value.w : 0
-      u.uSpace.value = Math.min(this.viewWidth / 702, this.viewHeight / 598)
-      u.uFit.value = subjectFit(this.viewWidth, this.viewHeight, set, elevation, this.zoom)
-      subjectFocus(u.uFocus.value, this.viewWidth, this.viewHeight, set, u.uFit.value, u.uView.value, amount)
-      const departure = set === arriving ? 1 - blend : blend
-      const extension = amount * (1 - THREE.MathUtils.smoothstep(departure, 0, 0.26))
-      u.uExtension.value = extension
-      for (const mesh of set.extensions) mesh.visible = extension > 0.01
-      if (arriving) set.group.visible = visibleAt(this.family, progress, set === arriving)
+      flow.ready = true
+    } finally {
+      renderer.setRenderTarget(previous)
+      current.group.visible = arriving.group.visible = true
     }
-    const night=THREE.MathUtils.lerp(+!!current.work.night,+!!(arriving||current).work.night,blend)
-    this.bloom.threshold=.96-.12*night
-    this.bloom.strength = .16+.11*night+.10*pulse
+  }
+  draw(time, dt, progress = 0, pulse = 0) {
+    const { current, arriving, flow } = this
+    if (!current) return
+    if (this.reducedMotion) time = pulse = 0
+    if (flow) {
+      if (!flow.ready) this.captureEndpoints()
+      flow.uniforms.phase.value = progress
+      this.paintPass.scene = flow.scene
+    } else {
+      this.lastTime = time
+      if (!this.reducedMotion) this.motionIdle = Math.min(6, this.motionIdle + dt)
+      const idle = this.reducedMotion ? 0 : THREE.MathUtils.smoothstep(this.motionIdle, 1.2, 3.4)
+      const damping = 1 - Math.exp(-dt * (this.canOrbit ? 12 : 7.8))
+      this.angle.lerp(this.aim, damping)
+      this.pan.lerp(this.targetPan, damping)
+      this.zoom += (this.targetZoom - this.zoom) * damping
+      this.lastIdle = idle
+      this.frame(current, time, idle)
+    }
+    const night = THREE.MathUtils.lerp(+!!current.work.night, +!!(arriving || current).work.night, arriving ? progress : 0)
+    this.bloom.threshold = .96 - .12 * night
+    this.bloom.strength = .16 + .11 * night + .10 * pulse
     this.composer.render()
     this.dirty = false
   }

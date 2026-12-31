@@ -1,3 +1,4 @@
+import { sites } from './figures.js'
 import { clamp01, field, mix, tau, tint } from '../starry/terrain.js'
 
 const { abs, atan2, sin, cos, ceil, max, min, hypot } = Math
@@ -71,16 +72,19 @@ export function topography(world, art) {
   return { waterZ, groundZ, height }
 }
 
-const strata = a => 95 + 16 * sin(7 * a) + 9 * cos(23 * a) + 5 * sin(47 * a)
+// One boundary for the cliff and the underside, including the folds.
+export function rockEdge(a) {
+  const fold = sin(39 * a + 1.7) + .55 * sin(79 * a - 3)
+  return [radius(a) - 55 + 6 * fold, -95 - 16 * sin(7 * a) - 9 * cos(23 * a) - 5 * sin(47 * a)]
+}
 
 export function terrain(scene) {
-  const { id, art, height, groundZ, rand, detail, mark, stone, sea, soil } = scene
+  const { id, art, height, rand, detail, mark, stone, sea, soil } = scene
   const garden = id === 'garden', river = id === 'river'
-  const shadows = art.figures.map(({ rows, foot }) => {
-    const [, left, right] = rows.at(-1)
-    const x = art.X((left + right) / 2)
-    const width = 5 + (art.X(right) - art.X(left)) / 2
-    return { x, z: groundZ(x, foot), width }
+  const shadows = sites(scene).map(({ x, z, h, pose }) => {
+    const seated = pose === 'sit' || pose === 'recline'
+    const width = seated ? h * .43 : max(6, h * .123)
+    return { x: seated ? x - width * .46 : x, z, width, depth: seated ? width * .59 : width * .83 }
   })
   function shade(x, z) {
     if (id === 'beacon') {
@@ -88,13 +92,16 @@ export function terrain(scene) {
       const shade = clamp01((x - 95) / 58) * clamp01((362 - x) / 45)
       return 1 - 0.09 * shade * clamp01((118 - abs(z + 17)) / 48)
     }
+    let shadow = 0
     for (const spot of shadows) {
-      const dz = (z - spot.z) / min(15, spot.width)
-      if (abs(dz) > 1) continue
-      const dx = (x - spot.x - 4) / (spot.width + 6)
-      if (dx * dx + dz * dz < 1) return 0.66 + 0.34 * (dx * dx + dz * dz)
+      const dz = (z - spot.z) / spot.depth
+      if (abs(dz) > 1.6) continue
+      const dx = (x - spot.x) / spot.width
+      const foot = clamp01(1 - (dx * dx + dz * dz) * .67)
+      const cast = clamp01(1 - ((dx - 1.15) ** 2 * .19 + (dz + .23 * dx) ** 2))
+      shadow = max(shadow, .37 * foot + .19 * cast)
     }
-    return 1
+    return 1 - shadow
   }
   function surface(x, z, step, outside) {
     const y = height(x, z)
@@ -152,25 +159,32 @@ export function terrain(scene) {
   for (let col = 0; col < count; col++) {
     const a = tau * col / count, c = cos(a), s = sin(a)
     const r = radius(a), h = height(c * r, s * r)
-    const cut = strata(a)
-    const n = ceil((cut + h) / step)
+    const [base, low] = rockEdge(a)
+    const n = ceil(hypot(h - low, r - base) / step)
     for (let row = 0; row <= n; row++) {
       const t = row / n
       const seam = sin(39 * a + 1.7 * t) + 0.55 * sin(79 * a - 3 * t)
       const d = r - t ** 2 * 55 + t * 6 * seam
-      const y = h - (cut + h) * t
+      const y = h + (low - h) * t
       const shade = 1.1 - 0.56 * t + 0.13 * seam + 0.09 * sin(y * 0.42 + 6 * a)
-      mark(5, [c * d, y, s * d], tint(stone, shade), step, [s, 0.25 * seam, -c])
+      const lip = clamp01(1 - (h - y) / (h ? 12 : 18))
+      const color = mix(tint(stone, shade), h ? soil : sea, lip * .86)
+      mark(5, [c * d, y, s * d], color, step, [s, 0.25 * seam, -c])
     }
   }
-  for (let r = 0; r < 480; r += step * 1.55) {
-    const cols = max(1, ceil(tau * r / (step * 1.55)))
-    for (let j = 0; j < cols; j++) {
-      const a = tau * j / cols, edge = radius(a) - 55
-      if (r > edge + 8) continue
-      const cut = strata(a)
-      const y = -155 + (155 - cut) * (r / edge) ** 3
-      mark(5, [r * cos(a), y, r * sin(a)], tint(stone, 0.4 + rand() * 0.23), step * 1.6)
+  // Sample from the shared seam inward. Stagger rings to avoid radial
+  // spokes and increase coverage near steep ridges at grazing angles.
+  const rings = ceil(470 / (step * 1.22))
+  for (let row = 0; row <= rings; row++) {
+    const f = 1 - row / rings
+    const cols = max(1, ceil(count * f))
+    for (let col = 0; col < cols; col++) {
+      const a = tau * (col + (row ? .38 * rand() : 0)) / cols
+      const [edge, low] = rockEdge(a)
+      const r = edge * f
+      const y = -155 + (155 + low) * f ** 3
+      const tone = .39 + .17 * f + .065 * sin(31 * f + 4 * sin(9 * a)) + rand() * .09
+      mark(5, [r * cos(a), y, r * sin(a)], tint(stone, tone), step * 1.38, [-sin(a), .09, cos(a)])
     }
   }
 }

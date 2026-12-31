@@ -1,6 +1,6 @@
 import { tau, tint } from '../starry/terrain.js'
 
-const { ceil, cos, sin, max, abs, hypot } = Math
+const { ceil, cos, sin, max, hypot } = Math
 
 // Every primitive emits coloured, oriented strokes into the same depth
 // buffer. Lengths are measured along the surface, including the hidden side.
@@ -58,59 +58,4 @@ export function geometry(point, rand, detail, oil) {
     }
   }
   return { mark, line, face, box, ring, spindle, detail, rand }
-}
-
-// A varying elliptical cross section for each figure. Width follows the
-// contour, depth follows the anatomy, the skirt and the parasol separately.
-export function walkers(scene) {
-  const { art, groundZ, height, ring, detail, id, line } = scene
-  for (const { rows, foot } of art.figures) {
-    const bottom = rows.at(-1)
-    const x = art.X((bottom[1] + bottom[2]) / 2)
-    const z = groundZ(x, foot)
-    const top = rows[0][0]
-    const parasol = (foot === 88 || (foot === 56 && top < 15))
-    const step = (id === 'river' ? 1.22 : 1.73) * detail
-    const floor = height(x, z)
-    const sections = []
-    // Close hats, shoulders and hems, including abrupt width changes.
-    // Following only the original rows leaves horizontal gaps from above.
-    for (const [v, left, right] of rows) {
-      const level = foot - (bottom[0] - v) * (foot - top) / (bottom[0] - top)
-      const y = art.Y(level, z)
-      const centre = (left + right) / 2
-      const rx = max(0.7, art.X(right) - art.X(centre))
-      const canopy = parasol && v < (foot === 88 ? 21 : 18)
-      const rz = canopy ? rx * 0.84 : Math.min(rx * 0.91, 0.12 * (art.Y(top, z) - art.Y(foot, z)))
-      const prev = sections.at(-1)
-      if (prev && y >= prev[1] - step * 0.65 && v !== bottom[0]) continue
-      sections.push([art.X(centre), y, rx, rz, v])
-    }
-    const cap = ([x, y, , , v]) => [x, y, 0, 0, v]
-    sections.unshift(cap(sections[0]))
-    sections.push(cap(sections.at(-1)))
-    for (let i = 1; i < sections.length; i++) {
-      const a = sections[i - 1], b = sections[i]
-      const gap = max(abs(a[0] - b[0]) + abs(a[2] - b[2]), abs(a[3] - b[3]), abs(a[1] - b[1]))
-      const count = ceil(gap / (step * 1.3))
-      for (let j = 1; j <= count; j++) {
-        const [cx, y, rx, rz, v] = a.map((value, k) => value + (b[k] - value) * j / count)
-        ring(8, cx, y, z, rx, rz, step, (p, c, s) => {
-          // Let the hem meet a sloping lawn, without bending the torso.
-          if (y < floor + 16) {
-            const blend = Math.min(1, 1 - (y - floor) / 16)
-            p[1] += (height(p[0], p[2]) - floor) * blend
-          }
-          const u = art.U(cx + rx * c * 0.96)
-          const sampleV = max(top, Math.min(bottom[0], art.V(p[1], p[2])))
-          const rgb = art.layer(u, sampleV) === 8 ? art.rgb(u, sampleV) : art.pigment(8, u, v)
-          return tint(rgb, 0.91 + 0.085 * s - 0.08 * c)
-        })
-      }
-    }
-    if (parasol) {
-      const u = foot === 88 ? 85 : 48
-      line(8, [art.X(u), art.Y(top + 4, z), z], [art.X(u - 1), art.Y(top + 22, z), z + 3], 2, [58, 47, 43])
-    }
-  }
 }

@@ -1,8 +1,8 @@
 import { mix, tint } from '../starry/terrain.js'
-import { walkers } from './geometry.js'
+import { walkers } from './figures.js'
 import { boat } from './boats.js'
 
-const { cos, sin, ceil, PI, abs, max } = Math
+const { cos, sin, ceil, PI, max } = Math
 
 // Trunk centre, foot row, crown underside, radii, trunk radius and lean.
 export const grove = [
@@ -31,11 +31,27 @@ export function garden(scene) {
         return tint(art.layer(a, b) === 7 ? art.rgb(a, b) : bark, 0.93 - 0.25 * c)
       })
     }
-    for (let i = 0; i < 6; i++) {
-      const a = i * PI / 3 + 0.2
-      line(7, [x + lean * 0.42, centre - ry * 1.1, z],
-        [x + lean + cos(a) * rx * 0.72, centre + 0.25 * ry * sin(4 * a), z + sin(a) * rx * 0.67],
-        trunk * 1.06, bark)
+    // Fork below the crown. The root of each branch follows the same
+    // quadratic lean as the trunk, then splits into finer, rising twigs.
+    for (let i = 0; i < 7; i++) {
+      const a = i * 2.4 + u, c = cos(a), s = sin(a)
+      const y = centre - ry * (1.06 + .32 * rand())
+      const f = (y - h) / (centre - h)
+      const start = [x + lean * f ** 2, y, z]
+      const joint = [x + lean * f + c * rx * .32, centre - ry * .82, z + s * rx * .3]
+      const end = [x + lean + c * rx * .66, centre - ry * (.32 + .35 * rand()), z + s * rx * .56]
+      line(7, start, joint, trunk * 1.32, bark)
+      line(7, joint, end, trunk * .91, tint(bark, 1.15))
+      line(7, joint, [end[0] - rx * .26 * s, end[1] + 17, end[2] + rx * .26 * c], trunk * .57, bark)
+      // Outlying bunches overlap the fork tips and scallop the underside.
+      const bunch = rx * (.22 + .11 * rand())
+      for (let j = 0; j <= 12 / detail; j++) {
+        const b = PI * (j * detail / 12 - .5)
+        const r = bunch * cos(b)
+        ring(7, end[0], end[1] + bunch * sin(b), end[2], r, r, 4 * detail,
+          (p, east) => tint(art.pigment(7, u + 9 * (rand() - .5), 4 + 8 * rand()),
+            .86 + .16 * sin(b) - .12 * east + .12 * rand()))
+      }
     }
     // Lobed crowns, including the high and far sides. Use the tree's own
     // palette even where it was occluded by a parasol in the reference.
@@ -49,13 +65,13 @@ export function garden(scene) {
         const a = art.U(p[0]), v = art.V(p[1], p[2])
         const pigment = v > 0 && v < 28 && art.layer(a, v) === 7
           ? art.rgb(a, v) : art.pigment(7, u + 14 * (rand() - 0.5), 2 + 9 * rand())
-        const light = 0.95 + 0.19 * sin(b) - 0.12 * c + 0.07 * s + 0.18 * (rand() - 0.5)
+        const light = 0.96 + 0.21 * sin(b) - 0.17 * c + 0.07 * s + .085 * sin(8 * c + 5 * s + 3 * b) + 0.18 * (rand() - 0.5)
         return tint(pigment, light)
       }, a => 1 + 0.072 * sin(7 * a + 4 * b) + 0.037 * cos(13 * a - 9 * b) + 0.035 * rand())
     }
     // Leave a small contact shadow even on the side hidden in the original.
     for (let j = 0; j < 270 / detail ** 2; j++) {
-      const a = x + rand() * 53, b = z + 5 * sin(a) + 15 * (rand() - 0.5)
+      const a = x + rand() * 51 - 4, b = z - .23 * (a - x) + 17 * (rand() - 0.5)
       const y = height(a, b)
       if (y > 0) mark(3, [a, y + 0.6, b], mix([59, 75, 51], [96, 109, 58], rand()), 1.9 * detail)
     }

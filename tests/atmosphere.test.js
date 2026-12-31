@@ -22,8 +22,8 @@ test('foreground atmosphere stays within the desktop and touch budgets', () => {
 })
 
 test('the four transition families use the accelerated stage timings', () => {
-  assert.deepEqual(durations, [5.2, 3, 1.45, 2.8])
-  assert.ok(durations.every((seconds) => seconds > 1 && seconds < 6))
+  assert.deepEqual(durations, [2.15, 2.3, 1.15, 2.1])
+  assert.ok(durations.every((seconds) => seconds > 1 && seconds < 2.5))
 })
 
 test('camera interaction immediately yields idle drift', () => {
