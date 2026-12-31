@@ -2,13 +2,15 @@ import { pulseAt,transitionFor } from '/src/motion/timeline.js'
 import { Stage } from '/src/stage.js'
 import { Sound } from '/src/audio.js'
 import { works } from '/src/paint.js'
-import { settings } from './settings.js'
+import { measure } from '../depth/measure.js'
+import { depthViews, settings } from './settings.js'
 const line = document.querySelector('p')
 const stage = new Stage(document.getElementById('frame'))
 stage.renderer.debug.onShaderError=(gl,program,vertex,fragment)=>{throw new Error([gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment),gl.getProgramInfoLog(program)].filter(Boolean).join(" "))}
-const { movie, orbit, fps, duration, frameCount } = settings(location.search.slice(1))
+const { depth, movie, orbit, fps, duration, frameCount } = settings(location.search.slice(1))
 stage.samples = 724
-stage.resize(orbit ? 1296 : 1080, orbit ? 1080 : 900, movie ? 1 : 1.4)
+if (depth) stage.resize(1600, 900, 1)
+else stage.resize(orbit ? 1296 : 1080, orbit ? 1080 : 900, movie ? 1 : 1.4)
 async function take(name, time, progress = 0) {
   const pulse=pulseAt(stage.family,progress)
   stage.draw(time, 1 / fps, progress, pulse)
@@ -19,7 +21,23 @@ async function take(name, time, progress = 0) {
 }
 async function run() {
   const scene = (i, flat = false) => stage.prepare(works[i], flat)
-  if (!movie) {
+  if (depth) {
+    const survey = {}
+    for (const [i, work] of works.entries()) {
+      stage.setCurrent(await scene(i))
+      survey[work.id] = measure(stage.current)
+      for (const [name, yaw, pitch, zoom] of depthViews) {
+        stage.angle.set(yaw, pitch)
+        stage.aim.copy(stage.angle)
+        stage.zoom = stage.targetZoom = zoom
+        stage.noteInteraction()
+        await take('depth-' + work.id + '-' + name, 0)
+      }
+    }
+    const report = document.createElement('pre')
+    report.textContent = JSON.stringify(survey, null, 2)
+    document.body.appendChild(report)
+  } else if (!movie) {
     for (const [i, work] of works.entries()) {
       stage.setCurrent(await scene(i))
       await take(work.id, 1.6)

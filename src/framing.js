@@ -14,10 +14,9 @@ export function subjectFit(width, height, picture, elevation = 0, zoom = 1) {
   const cover = 1.03 * Math.max(width / picture.width, height / picture.height)
   if (zoom >= 1) return cover
 
-  // At minimum zoom allow for the projected skirt below the village, or
-  // the lateral displacement of the depth map at the limits of a drag.
-  const span = picture.orbital ? picture.width + 40 : picture.width + 140
-  const rise = picture.orbital ? Math.max(684, 350 + 620 * elevation) : picture.height + 100
+  // Include the diagonal of the shore, the tree tops and the rock skirt.
+  const span = picture.world?.span ?? picture.width + 40
+  const rise = picture.world ? picture.world.rise(elevation) : Math.max(684, 350 + 620 * elevation)
   const overview = 0.96 * Math.min(width / span, height / rise)
   return cover + (overview / minZoom - cover) * (1 - immersion(zoom))
 }
@@ -49,6 +48,16 @@ export function subjectFocus(out, width, height, picture, fit, view, amount) {
       x = Math.min(29, 0.19 * dx)
       y = Math.max(0, dy - 30) * 0.72 - Math.min(4, 0.25 * dy)
       break
+  }
+  if (picture.world) {
+    const { pitch, lift } = picture.world
+    const tilt = view.w - Math.sin(pitch)
+    // Follow the centre of the island away from the reference view.
+    // At full overview the entire mass is centred, including its underside.
+    x *= view.x
+    y = y * Math.max(0, view.x) - lift - 115 * tilt
+    const centre = picture.world.centre(view.w)
+    return out.set(x * amount, y * amount + centre * (1 - amount))
   }
   return out.set(x * amount, Math.max(-dy, y) * amount)
 }

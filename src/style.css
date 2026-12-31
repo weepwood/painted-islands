@@ -506,6 +506,15 @@ h2 {
 #viewpoints[open] .view-preview {
   background-image: url('../docs/starry-night.jpg');
 }
+[data-theme='garden'] #viewpoints[open] .view-preview {
+  background-image: url('../docs/garden-views.jpg');
+}
+[data-theme='beacon'] #viewpoints[open] .view-preview {
+  background-image: url('../docs/beacon-views.jpg');
+}
+[data-theme='river'] #viewpoints[open] .view-preview {
+  background-image: url('../docs/river-views.jpg');
+}
 [data-yaw='90'] .view-preview {
   background-position: right top;
 }

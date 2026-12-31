@@ -1,12 +1,13 @@
 import { asset } from './assets.js'
 import * as THREE from 'three'
-import { buildLandscape } from './landscape.js'
-import { reliefLayers, groundDepth } from './relief.js'
+import { mountainRings } from './starry/landscape.js'
+import { buildWorld } from './worlds/model.js'
 import { buildIsland } from './starry/model.js'
 
 export const works = [
   {
     id: 'starry',
+    views: ['正面星空', '西侧柏树', '背坡灯火', '东侧山脊'],
     title: 'The Starry Night',
     zh: '星月夜',
     artist: '文森特·梵高',
@@ -29,12 +30,13 @@ export const works = [
   },
   {
     id: 'garden',
+    views: ['斜岸午后', '林间草地', '树后帆影', '伞下游人'],
     title: 'A Sunday on La Grande Jatte',
     zh: '大碗岛的星期天下午',
     artist: '乔治·修拉',
     year: '1884–1886',
     file: 'sunday-la-grande-jatte',
-    // Relief frames store the half-size of the painted area followed by
+    // Frames store the half-size of the reference projection followed by
     // the full stage size, including the extra field of view at the sides.
     frame: [327, 216.5, 694, 433],
     crop: [0.073, 0.092, 0.86, 0.817],
@@ -53,6 +55,7 @@ export const works = [
   },
   {
     id: 'beacon',
+    views: ['白塔沙滩', '栈屋侧影', '背岸潮汐', '海岬远眺'],
     title: 'The Lighthouse at Honfleur',
     zh: '翁弗勒尔灯塔',
     artist: '乔治·修拉',
@@ -74,6 +77,7 @@ export const works = [
   },
   {
     id: 'river',
+    views: ['星河倒影', '沿岸灯火', '泊船远望', '码头夜色'],
     title: 'Starry Night Over the Rhône',
     zh: '罗讷河上的星夜',
     artist: '文森特·梵高',
@@ -250,18 +254,18 @@ class Strokes {
 
 // Use an independent stream so changes to the island do not relocate
 // the surroundings. Coarser sampling also widens the marks on touch screens.
-export function landscapePieces(work, detail, map) {
+export function landscapePieces(detail) {
   const rand = generator(190117)
   const groups = {}
-  const capacity = work.id === 'starry' ? [67000, 22000, 19000] : [36000, 26000, 29000]
-  buildLandscape(work.id, detail, rand, (id, x, y, z, rgb, length, width, angle) => {
+  const capacity = [67000, 22000, 19000]
+  mountainRings(detail, rand, (id, x, y, z, rgb, length, width, angle) => {
     const layer = (groups[id] ??= new Strokes(Math.ceil(capacity[id - 15] / detail ** 2)))
     layer.add(
       x, y, z,
       clamp(rgb[0], 0, 255), clamp(rgb[1], 0, 255), clamp(rgb[2], 0, 255),
       rand(), length, width, angle,
     )
-  }, map)
+  })
   return Object.entries(groups).map(([id, data]) => ({
     id: Number(id),
     geometry: data.geometry(),
@@ -305,7 +309,7 @@ async function starryIsland(work, samples) {
   const point = (id, p, color, tangent, len, size) => groups[id].surface(p, color, tangent, len, size, rand())
   buildIsland({ source, point, rand, detail })
   const pieces = Object.entries(groups).map(([id, data]) => ({ id: Number(id), geometry: data.geometry() }))
-  pieces.push(...landscapePieces(work, detail))
+  pieces.push(...landscapePieces(detail))
   return {
     orbital: true,
     pieces,
@@ -342,12 +346,39 @@ function paintingPixels(image, work, longest) {
   return { w, h, aspect, rgba: read(image, w, h, work.crop) }
 }
 
-async function relief(work, samples) {
+async function riversideIsland(work, samples) {
   const image = await load(asset('artworks/' + work.file + '.jpg'))
-  const budget = work.id === 'garden' ? 550 : 500
-  const { w, h, rgba } = paintingPixels(image, work, Math.round(budget / (samples < 600 ? 1.55 : 1)))
-  const detail = work.id === 'garden' ? read(image, w * 2, h * 2, work.crop) : null
-  return { w, h, rgba, ...reliefLayers(work.id, w, h, rgba), detail, frame: work.frame }
+  const detail = samples < 600 ? 1.62 : 1
+  const map = paintingPixels(image, work, Math.round(820 / detail))
+  map.frame = work.frame
+  if (!work.dots) map.angles = directions(map.rgba, map.w, map.h)
+  const groups = {}
+  const rand = generator(824819)
+  // Reserve by surface. Touch sampling widens the marks and reduces the
+  // surface count, while the small light and gull pools stay fixed.
+  const garden = work.id === 'garden', river = work.id === 'river'
+  const capacity = {
+    1: river ? 150000 : 125000, 2: 18000, 3: river ? 30000 : 97000,
+    4: river ? 71000 : 21000, 5: 23000, 6: river ? 48000 : 72000,
+    7: 71000, 8: garden ? 165000 : 7000, 9: 7000, 10: 1800, 15: 39000,
+  }
+  function point(id, p, color, tangent, length, width) {
+    const group = (groups[id] ??= new Strokes(
+      id === 11 ? 2400 : id === 14 ? 141 : Math.ceil(capacity[id] / detail ** 2), true,
+    ))
+    group.surface(p, color, tangent, length, width, rand())
+  }
+  const world = buildWorld({ id: work.id, map, point, rand, detail })
+  const pieces = Object.entries(groups).map(([id, data]) => ({
+    id: Number(id),
+    geometry: data.geometry(),
+    extension: Number(id) === 15,
+  }))
+  return {
+    work, world, pieces, orbital: true, flat: false,
+    width: work.frame[2], height: work.frame[3],
+    count: pieces.reduce((sum, p) => sum + p.geometry.instanceCount, 0),
+  }
 }
 
 async function painting(work, samples, flat) {
@@ -370,79 +401,10 @@ async function painting(work, samples, flat) {
   return { w, h, rgba, ids, z, frame: [width / 2, height / 2, width, height] }
 }
 
-// Recover the small, contrasting touches lost when averaging the canvas:
-// sail tips, hat brims and the specks of sunlight between the leaves.
-// A 3 × 3 tile contributes at most one extra dot, on its parent's surface.
-function stipple(map, groups, step) {
-  const { w, h, rgba, detail, ids, z, frame: [cx, cy] } = map
-  const rnd = generator(1886)
-  for (let top = 0; top < h; top += 3) {
-    for (let left = 0; left < w; left += 3) {
-      let best = 72, index = -1
-      for (let y = 2 * top; y < 2 * Math.min(h, top + 3); y++) {
-        for (let x = 2 * left; x < 2 * Math.min(w, left + 3); x++) {
-          const i = 4 * (y * 2 * w + x)
-          const j = 4 * ((y >> 1) * w + (x >> 1))
-          const contrast = Math.abs(detail[i] - rgba[j]) + Math.abs(detail[i + 1] - rgba[j + 1])
-            + Math.abs(detail[i + 2] - rgba[j + 2])
-          if (contrast > best) {
-            best = contrast
-            index = i / 4
-          }
-        }
-      }
-      if (index < 0) continue
-      const x = index % (2 * w), y = Math.floor(index / (2 * w))
-      const k = (y >> 1) * w + (x >> 1)
-      const size = step * (0.91 + 0.4 * rnd())
-      groups[ids[k]].add(
-        (x + 0.5) * step / 2 - cx, cy - (y + 0.5) * step / 2, z[k] + 2.6,
-        detail[index * 4], detail[index * 4 + 1], detail[index * 4 + 2],
-        rnd(), size, size * 0.91, Math.PI * rnd(),
-      )
-    }
-  }
-}
-
-// Continue the terrain beneath objects, at half the linear resolution.
-// A short fan of probes finds paint at a similar height, favouring the
-// nearest bank, patch of lawn or more distant foliage over a stretched edge.
-function backfill(work, map, groups, rnd, step) {
-  const { w, h, rgba, ids, z, frame: [cx, cy] } = map
-  for (let y = 0; y < h; y += 2) {
-    for (let x = 0; x < w; x += 2) {
-      const k = y * w + x
-      if (ids[k] < 6 || ids[k] === 10) continue
-      const depth = groundDepth(work.id, 100 * x / w, 100 * y / h) - 8
-      let source = -1
-      const sign = rnd() < 0.5 ? -1 : 1
-      for (let r = 2; r < w / 3 && source < 0; r *= 1.55) {
-        for (const side of [sign, -sign]) {
-          const col = x + side * Math.round(r + 3 * rnd())
-          const row = y + Math.round((rnd() - 0.5) * (3 + r * 0.35))
-          if (col < 0 || col >= w || row < 0 || row >= h) continue
-          const j = row * w + col
-          if (ids[j] < 6 || (ids[j] === 7 && z[j] < z[k] - 24)) {
-            source = j
-            break
-          }
-        }
-      }
-      if (source < 0) continue
-      const pixel = source * 4
-      groups[ids[source]].add(
-        (x + 0.5) * step - cx, cy - (y + 0.5) * step, Math.min(depth, z[k] - 7),
-        rgba[pixel], rgba[pixel + 1], rgba[pixel + 2], rnd(),
-        step * 6.2, step * 5.5, rnd() * Math.PI,
-      )
-    }
-  }
-}
-
 export async function sample(work, flat, samples) {
   if (work.id === 'starry' && !flat) return starryIsland(work, samples)
-  const diorama = !flat && !work.url
-  const map = diorama ? await relief(work, samples) : await painting(work, samples, flat)
+  if (!flat && !work.url) return riversideIsland(work, samples)
+  const map = await painting(work, samples, flat)
   const { w, h, rgba, ids, z, frame } = map
   const [cx, cy, width, height] = frame
   const step = 2 * cx / w
@@ -451,7 +413,7 @@ export async function sample(work, flat, samples) {
   const counts = new Uint32Array(layers.length)
   for (const id of ids) counts[id]++
   const groups = counts.reduce((result, count, id) => {
-    if (id && count) result[id] = new Strokes(Math.ceil(count * (diorama ? 1.14 : 1)) + (diorama ? 3500 : 0))
+    if (id && count) result[id] = new Strokes(count)
     return result
   }, {})
   for (let y = 0; y < h; y++)
@@ -460,7 +422,7 @@ export async function sample(work, flat, samples) {
         id = ids[i]
       if (!id) continue
       const a = rnd(),
-        jitter = work.dots ? (diorama ? 0.59 : 0.72) : 0.54
+        jitter = work.dots ? 0.72 : 0.54
       const px = (x + 0.5 + (rnd() - 0.5) * jitter) * step - cx
       const py = cy - (y + 0.5 + (rnd() - 0.5) * jitter) * step
       const u = 4 * i,
@@ -483,37 +445,7 @@ export async function sample(work, flat, samples) {
         dir,
       )
     }
-  if (map.detail) stipple(map, groups, step)
-  if (diorama) backfill(work, map, groups, rnd, step)
-  if (diorama && work.id === 'beacon') {
-    const beam = (groups[11] = new Strokes(2400))
-    for (let i = 0; i < 2400; i++) {
-      const t = rnd(),
-        side = (rnd() + rnd() - 1) * 50 * t
-      beam.add(
-        -31 + 270 * t,
-        222 + side,
-        -86 + (rnd() - 0.5) * t * 42,
-        255,
-        191 + rnd() * 60,
-        67,
-        rnd(),
-        1.4 + rnd() * 1.5,
-        1.5,
-        rnd() * 3,
-      )
-    }
-  }
-  if (diorama && work.id==='beacon'){
-    const birds=groups[14]=new Strokes(180)
-    for(let bird=0;bird<3;bird++)for(let i=-23;i<=23;i++){
-      const u=Math.abs(i/23)
-      const tip=1-u
-      birds.add(i*16/23, 16*(.87*u-.75*u*u),bird, 237,243,232,rnd(), 3.4, .62+2.2*tip,0)
-    }
-  }
   const pieces = Object.entries(groups).map(([key, data]) => ({ id: Number(key), geometry: data.geometry() }))
-  if (diorama) pieces.push(...landscapePieces(work, samples < 600 ? 1.58 : 1, map))
   return {
     pieces,
     width,

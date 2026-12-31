@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#050916" />
     <meta
       name="description"
-      content="浮光画屿是一座交互式粒子画廊。360° 环绕梵高的《星月夜》，看油画笔触在四幅名作之间解体、流动与重组。"
+      content="浮光画屿是一座交互式粒子画廊。360° 环绕四座粒子浮岛，看油画笔触在四幅名作之间解体、流动与重组。"
     />
     <title>Painted Islands · 浮光画屿</title>
     <link rel="icon" href="./moon.svg" />
@@ -17,7 +17,7 @@
       <header>
         <div class="brand"><img src="./moon.svg" alt="" />Painted Islands</div>
         <div class="tools">
-          <div id="orbit-tools" role="group" aria-label="星月夜环绕" hidden>
+          <div id="orbit-tools" role="group" aria-label="浮岛环绕" hidden>
             <button id="orbit" title="自动环绕 (O) · 拖动自由旋转" aria-pressed="false" aria-label="自动环绕">
               <svg viewBox="0 0 24 24">
                 <path
@@ -123,19 +123,19 @@
           <div class="view-list">
             <button data-yaw="0" aria-keyshortcuts="1">
               <span class="view-preview" aria-hidden="true"></span>
-              正面星空 <span>0°</span>
+              <span class="view-label">正面星空</span> <span>0°</span>
             </button>
             <button data-yaw="90" aria-keyshortcuts="2">
               <span class="view-preview" aria-hidden="true"></span>
-              西侧柏树 <span>90°</span>
+              <span class="view-label">西侧柏树</span> <span>90°</span>
             </button>
             <button data-yaw="180" aria-keyshortcuts="3">
               <span class="view-preview" aria-hidden="true"></span>
-              背坡灯火 <span>180°</span>
+              <span class="view-label">背坡灯火</span> <span>180°</span>
             </button>
             <button data-yaw="270" aria-keyshortcuts="4">
               <span class="view-preview" aria-hidden="true"></span>
-              东侧山脊 <span>270°</span>
+              <span class="view-label">东侧山脊</span> <span>270°</span>
             </button>
           </div>
           <p id="view-hint"><span>按 1–4 快速取景 · </span>选取后停止环绕和轮播。缩小可看浮岛全貌。</p>

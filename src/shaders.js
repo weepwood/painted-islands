@@ -3,7 +3,8 @@ import { nocturneMotion, ribbonMotion } from './motion/nocturne.js'
 
 export const brushVertex = /* glsl */ `
 uniform float uTime, uPhase, uFit, uPulse, uZoom, uSpace;
-uniform vec2 uFocus, uReliefExtent;
+uniform vec2 uFocus;
+uniform float uExtension;
 uniform int uPiece, uWork, uFamily, uRole, uDotted;
 attribute vec3 origin;
 attribute vec4 ink;
@@ -38,8 +39,63 @@ void main(){
   mat2 spin=mat2(uView.x,-uView.y,uView.y,uView.x);
   mat2 tilt=mat2(uView.z,uView.w,-uView.w,uView.z);
   vec3 tangent=fibre;
+#ifdef WATERSIDE
+  // Evaluate motion on the water, in the branches and around the tower
+  // before rotating. A moored boat and its deck rise as one.
+  if(uPiece==14){
+    float bird=origin.z;
+    float t=time*(.24+.018*bird)+bird*.48;
+    float wing=abs(origin.x)/16.;
+    float flap=.69*sin(4.5*time+bird*1.9)+.13;
+    p=vec3(214.*sin(t+.13),166.+22.*sin(t*2.+bird)+11.*bird,97.*cos(t));
+    float span=.81+.19*cos(t);
+    p.xy+=span*vec2(origin.x,origin.y+12.*flap*wing*wing);
+    tangent=vec3(1.,sign(origin.x)*(.87-1.5*wing+1.5*flap*wing),0.);
+    size*=span;
+  }else if(uPiece==11){
+    float theta=time*.82+2.86;
+    float distanceToLamp=p.x+31.;
+    float spread=distanceToLamp/270.;
+    p.x=-31.+cos(theta)*distanceToLamp;
+    p.z+=distanceToLamp*sin(theta);
+    p.y+=sin(time*1.9+17.*a)*spread*4.;
+    alpha=(1.-spread*.88)*(.42+.18*sin(time*1.25+p.y*.11+p.x*.027));
+    tangent=vec3(cos(theta),0.,sin(theta));
+    glow=.46;
+  }else if(uPiece==9){
+    p.y+=1.1*sin(time*1.2+p.x*.02);
+  }else if(uPiece==7){
+    p.x+=sin(time*1.09+p.x*.022)*smoothstep(0.,170.,p.y)*2.4;
+  }else if(uPiece==4){
+    float glint=sin(1.92*time+.125*p.z+.01*p.x+1.5*sin(.041*p.x));
+    p.y+=.67*sin(time*1.25+p.z*.11+p.x*.027)+.31*glint;
+    p.x+=.75*sin(time*.86+p.z*.13);
+    if(uWork==3){
+      float gold=smoothstep(.31,.71,color.r)*smoothstep(.03,.3,color.r-color.b);
+      size.x*=1.+gold*(.52+.42*glint);
+      color*=1.+gold*(.055+.16*glint);
+      glow+=gold*.055;
+    }
+  }else if(uPiece==15){
+    alpha=smoothstep(.35*a,.65+.35*a,uExtension);
+  }
+#endif
   p.xz=spin*p.xz;
   tangent.xz=spin*tangent.xz;
+#ifdef WATERSIDE
+  p.yz=tilt*p.yz;
+  tangent.yz=tilt*tangent.yz;
+  if(uPiece==1 || (uPiece==10 && uWork==3)){
+    if(p.z>-175.){gl_Position=vec4(2.,2.,0.,1.);return;}
+    // Open the near hemisphere. At overview the sky ends in a broken
+    // arch behind the island, so the rock edge is visible on all sides.
+    float edge=length(vec2(p.x*.88,p.y*1.09))/385.;
+    float arch=1.-smoothstep(.76,1.,edge+.065*(a-.5)+.024*sin(.07*p.y));
+    arch*=smoothstep(-84.,-10.,p.y+10.*sin(.048*p.x));
+    alpha*=mix(arch,1.,smoothstep(.73,1.,uZoom));
+    if(uWork==2)p.x+=1.5*sin(time*.32+p.x*.005);
+  }
+#else
   if(uPiece<=2||uPiece==10||uPiece==13){
     float ragged=sin(p.y*.11)*.028+.052*(a-.5)+.034*sin(p.y*.052+p.x*.043);
     float horizon=-p.z/length(p.xz);
@@ -62,34 +118,14 @@ void main(){
     tangent.yz=tilt*tangent.yz;
     p.y-=94.;
   }
+#endif
   float projection=length(tangent.xy);
   angle=projection<.01?0.:atan(tangent.y,tangent.x);
   size.x=mix(size.y,size.x,.26+.74*projection);
 #endif
   float wave=sin(time*1.25+p.y*.11+p.x*.027);
   float warm=smoothstep(.65,.95,color.r)*smoothstep(.56,.92,color.g);
-  if(uPiece==14){
-    // Flight is evaluated from the clock so it can be paused and scrubbed.
-    float bird=origin.z;
-    float t=time*(.24+.018*bird)+bird*.48;
-    float wing=abs(origin.x)/16.;
-    float flap=.69*sin(4.5*time+bird*1.9)+.13;
-    p=vec3(214.*sin(t+.13),100.+22.*sin(t*2.+bird)+11.*bird,97.*cos(t));
-    float span=.81+.19*cos(t);
-    p.xy+=span*vec2(origin.x,origin.y+12.*flap*wing*wing);
-    angle=atan(sign(origin.x)*(.87-1.5*wing+1.5*flap*wing));
-    size*=span;
-  }else if(uPiece==11){
-    // Revolving beam on its own axis, anchored at the lantern.
-    float theta=time*.82+2.86;
-    float distanceToLamp=p.x+31.;
-    float spread=distanceToLamp/270.;
-    p.x=-31.+cos(theta)*distanceToLamp;
-    p.z+=distanceToLamp*sin(theta);
-    p.y+=sin(time*1.9+17.*a)*spread*4.-sin(theta)*distanceToLamp*.25;
-    alpha=(1.-spread*.88)*(.42+.18*wave);
-    glow=.46;
-  }else if(uPiece!=12){
+  if(uPiece!=11 && uPiece!=12 && uPiece!=14){
     if(uPiece==13){
       float flow=fract(.21*time+.003*p.x+.003*p.y+a);
       float weight=sin(flow*PI);
@@ -97,24 +133,7 @@ void main(){
       alpha*=.91*weight;
       color*=1.+.11*wave;
     }
-    if(uPiece==4){
-      float glint=sin(1.92*time+.152*p.y+.01*p.x+1.5*sin(.041*p.x));
-      p.y+=.77*wave+.41*glint;
-      if(uWork==3) {
-        p.x+=1.46*glint;
-        float gold=smoothstep(.31,.71,color.r)*smoothstep(.03,.3,color.r-color.b);
-        size.x*=1.+gold*(.52+.42*glint);
-        color*=1.+gold*(.055+.16*glint);
-        glow+=gold*.055;
-      }
-      p.x+=.85*sin(time*.86+p.y*.13);
-      color*=1.+wave*(.025+warm*.11);
-    }
-    if(uPiece==9)p.y+=1.1*sin(time*1.2+p.x*.02);
-    if(uPiece==7&&uWork==1){
-      p.x+=sin(time*1.09+p.x*.022)*smoothstep(0.,170.,p.y)*2.4;
-    }
-    if(uPiece==2&&uWork==2)p.x+=1.5*sin(time*.32+p.x*.005);
+    if(uPiece==4)color*=1.+wave*(.025+warm*.11);
     if(uPiece==7&&uWork==0) {
       float height=smoothstep(-65.,200.,p.y);
       p.x+=height*(1.9*sin(.78*time+.018*p.y)+1.2*sin(1.32*time+.04*p.x));
@@ -156,15 +175,6 @@ void main(){
       if(uWork==1 && uPiece==3)color.g+=.02*sun;
     }
   }
-  // In the overview, let the corners retreat into an irregular paint
-  // edge. The immersive view, imported files and flat canvas stay intact.
-  if(uReliefExtent.x>0. && uZoom<1. && uPiece<=10){
-    vec2 q=abs(origin.xy/uReliefExtent);
-    float rim=dot(pow(q,vec2(5.)),vec2(1.));
-    float nick=.045*sin(.085*p.x+.023*p.y)+.065*sin(.13*p.y)+.12*(a-.5);
-    float edge=1.-smoothstep(.91,1.02,rim+nick);
-    alpha*=mix(edge,1.,smoothstep(.73,1.,uZoom));
-  }
   p.xy-=uFocus;
   p*=uFit;
   size*=uFit;
@@ -183,7 +193,7 @@ void main(){
     }else if(uFamily==3){
       ${ribbonMotion}
     }else{
-      // Short, reversible wind sweep between the canvas and relief.
+      // Short, reversible wind sweep between the canvas and island.
       float local=enter?1.-t:t;
       float q=smoothstep(.02+.21*(p.x/820.+.5)+.063*a,.68,local);
       moving=q;
@@ -232,7 +242,6 @@ void main(){
   // discard threshold on the same frame when scrubbing or zooming out.
   float alpha=smoothstep(.35*ink.a,.65+.35*ink.a,uExtension);
   float light=1.;
-#ifdef ORBITAL
   p.xz=mat2(uView.x,-uView.y,uView.y,uView.x)*p.xz;
   bool nearBank=uPiece==17;
   float facing=(nearBank?p.z:-p.z)/length(p.xz);
@@ -253,14 +262,6 @@ void main(){
     p.xy+=vec2(cos(angle),sin(angle))*1.4*breeze;
     light+=.042*breeze;
   }
-#else
-  if(uPiece!=16 && p.y<24. && uWork==3){
-    float ripple=sin(1.25*uTime+.19*p.y+.023*p.x+1.3*sin(.036*p.x));
-    p.xy+=vec2(1.26,.59)*ripple;
-    light+=ripple*(.034+.12*max(0.,ink.r-ink.b));
-    size.x*=1.+.17*ripple;
-  }
-#endif
   p.xy-=uFocus;
   vec4 view=modelViewMatrix*vec4(p*uFit,1.);
   float cs=cos(angle),sn=sin(angle);

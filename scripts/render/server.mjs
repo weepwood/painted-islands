@@ -3,9 +3,9 @@ import { execFileSync } from 'node:child_process'
 import { writeFile, mkdir, mkdtemp, rm, rename } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-import { settings } from './settings.js'
+import { depthViews, settings } from './settings.js'
 
-const { orbit, movie, fps, duration, frameCount, filename } = settings(process.argv[2])
+const { depth, orbit, movie, fps, duration, frameCount, filename } = settings(process.argv[2])
 if (movie) execFileSync('ffmpeg', ['-version'])
 await mkdir('outputs', { recursive: true })
 const folder = movie ? await mkdtemp('outputs/.frames-') : 'outputs'
@@ -25,9 +25,12 @@ const stills = [
   'rain',
   'lift','break','gather','fall','land',
 ]
+const depthStills = ['starry', 'garden', 'beacon', 'river'].flatMap(id =>
+  depthViews.map(([name]) => 'depth-' + id + '-' + name),
+)
 const expected = movie
   ? ['wind', ...Array.from({ length: frameCount }, (_, i) => String(i).padStart(4, '0'))]
-  : stills
+  : depth ? depthStills : stills
 let count = 0
 let writing = false
 
@@ -141,4 +144,4 @@ const server = await createServer({
   ],
 })
 await server.listen()
-console.log('请用浏览器打开', origin + '/scripts/render/' + (orbit ? '?orbit' : movie ? '?movie' : ''))
+console.log('请用浏览器打开', origin + '/scripts/render/' + (depth ? '?depth' : orbit ? '?orbit' : movie ? '?movie' : ''))

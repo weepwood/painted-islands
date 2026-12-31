@@ -148,7 +148,8 @@ function showViews() {
   if (busy || !stage.canOrbit || dialog.open) return
   const degrees = stage.yawDegrees
   byId('view-angle').textContent = degrees + '°'
-  for (const button of viewButtons) {
+  for (const [i, button] of viewButtons.entries()) {
+    button.querySelector('.view-label').textContent = stage.current.work.views[i]
     const current = Number(button.dataset.yaw) === degrees
     button.setAttribute('aria-current', current)
     button.autofocus = current

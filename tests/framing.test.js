@@ -2,13 +2,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector2, Vector4 } from 'three'
 import { immersion, minZoom, subjectFit, subjectFocus } from '../src/framing.js'
+import { worlds } from '../src/worlds/terrain.js'
 import { works } from '../src/paint.js'
 
 const sizes = [[1920, 1080], [900, 900], [390, 844], [2560, 1080], [320, 800]]
 const pictures = works.map((work) => {
-  const orbital = work.id === 'starry'
-  const [width, height] = orbital ? [752, 614] : work.frame.slice(2)
-  return { work, width, height, orbital, framed: false }
+  const world = worlds[work.id]
+  const [width, height] = world ? work.frame.slice(2) : [752, 614]
+  return { work, width, height, world, orbital: true, framed: false }
 })
 
 test('canvas and imported artwork keep their full aspect ratio on both axes', () => {
@@ -41,11 +42,13 @@ test('cover fills both dimensions through the breathing cycle and the limits of 
 test('cropping keeps the main motifs visible and the focus within the painting', () => {
   // Church spire, parasol couple, lantern and boat in local coordinates.
   const motifs = [[-69, 16], [214, 44], [-31, 222], [25, -112]]
-  const front = new Vector4(1, 0, Math.cos(0.448), Math.sin(0.448))
   for (const [i, picture] of pictures.entries()) {
     for (const [w, h] of sizes) {
       const fit = subjectFit(w, h, picture)
+      const pitch = picture.world?.pitch ?? 0.448
+      const front = new Vector4(1, 0, Math.cos(pitch), Math.sin(pitch))
       const focus = subjectFocus(new Vector2(), w, h, picture, fit, front, 1)
+      focus.y += picture.world?.lift ?? 0
       assert.ok(Math.abs(focus.x) + w / fit / 2 <= picture.width / 2 + 1e-8)
       assert.ok(Math.abs(focus.y) + h / fit / 2 <= picture.height / 2 + 1e-8)
       assert.ok(Math.abs(focus.x - motifs[i][0]) * fit < w / 2)
@@ -64,8 +67,9 @@ test('zooming out continuously reveals the entire island and retires all extensi
         const overview = zoomed(minZoom)
         assert.ok(overview * picture.width < w && overview * picture.height < h)
         if (picture.orbital && elevation > 0.8) assert.ok(overview * 860 < h)
-        const centre = subjectFocus(new Vector2(), w, h, picture, overview / minZoom, new Vector4(), 0)
-        assert.equal(centre.length(), 0)
+        const centre = subjectFocus(new Vector2(), w, h, picture, overview / minZoom, new Vector4(1, 0, Math.sqrt(1 - elevation ** 2), elevation), 0)
+        assert.equal(Math.abs(centre.x), 0)
+        assert.equal(Math.abs(centre.y - (picture.world?.centre(elevation) ?? 0)), 0)
         let last = overview
         for (let j = 1; j <= 100; j++) {
           const current = zoomed(minZoom + (1 - minZoom) * j / 100)

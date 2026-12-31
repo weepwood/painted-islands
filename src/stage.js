@@ -266,7 +266,6 @@ export class Stage {
     group.name = work.title
     const extensions = []
     const framed = flat || !!work.url
-    const [cx, cy] = framed || result.orbital ? [0, 0] : work.frame
     const shared = {
       uPhase: uniform(0),
       uTime: uniform(0),
@@ -275,7 +274,6 @@ export class Stage {
       uFit: uniform(1),
       uFocus: uniform(new THREE.Vector2()),
       uExtension: uniform(0),
-      uReliefExtent: uniform(new THREE.Vector2(cx, cy)),
       uSpace: uniform(1),
       uFamily: uniform(0),
       uWork: uniform(works.indexOf(work)),
@@ -285,9 +283,9 @@ export class Stage {
     }
     for (const piece of result.pieces) {
       const material = new THREE.ShaderMaterial({
-        defines: result.orbital ? { ORBITAL: 1 } : {},
+        defines: result.world ? { ORBITAL: 1, WATERSIDE: 1 } : result.orbital ? { ORBITAL: 1 } : {},
         uniforms: { ...shared, uPiece: uniform(piece.id) },
-        vertexShader: piece.extension ? landscapeVertex : brushVertex,
+        vertexShader: piece.extension && !result.world ? landscapeVertex : brushVertex,
         fragmentShader: brushFragment,
         transparent: true,
         depthTest: true,
@@ -412,7 +410,9 @@ export class Stage {
       this.limitPan()
     } else if (this.canOrbit) {
       this.turn((dx * 3.85) / Math.min(this.viewportWidth, 950))
-      this.aim.y = clamp(this.aim.y + dy * 0.0035, -0.63, 0.58)
+      const pitch = this.current.world?.pitch
+      const [lo, hi] = pitch ? [0.11 - pitch, 1.08 - pitch] : [-0.63, 0.58]
+      this.aim.y = clamp(this.aim.y + dy * 0.0035, lo, hi)
     } else {
       this.aim.x = clamp(this.aim.x + dx * 0.0023, -0.176, 0.176)
       this.aim.y = clamp(this.aim.y + dy * 0.0016, -0.11, 0.11)
@@ -477,7 +477,7 @@ export class Stage {
       const u = set.shared
       if (set.orbital && (set === arriving || !arriving)) {
         const yaw = arriving ? 0 : this.angle.x
-        const pitch = 0.448 + (arriving ? 0 : this.angle.y)
+        const pitch = (set.world?.pitch ?? 0.448) + (arriving ? 0 : this.angle.y)
         u.uView.value.set(Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch))
       }
       u.uTime.value = time

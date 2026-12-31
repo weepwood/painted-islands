@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { OrthographicCamera, Vector2 } from 'three'
+import { worlds } from '../src/worlds/terrain.js'
 import { Stage } from '../src/stage.js'
 import { maxZoom, subjectFit } from '../src/framing.js'
 
@@ -139,7 +140,7 @@ test('instant orbit views settle all camera axes and still allow manual turns an
   assert.deepEqual(stage.aim.toArray(), [0, 0])
 })
 
-test('orbit views leave other paintings and departing islands untouched', () => {
+test('orbit views leave framed artwork and departing islands untouched', () => {
   const stage = camera()
   stage.zoom = stage.targetZoom = 1.6
   stage.aim.set(0.1, 0.05)
@@ -178,5 +179,26 @@ test('resize bounds the pixel budget, preserves depth at maximum zoom and reclam
     assert.ok(camera.position.z + far < camera.far)
     assert.deepEqual(stage.pan.toArray(), [viewWidth * (maxZoom - 1) / 2, viewHeight * (maxZoom - 1) / 2])
     assert.deepEqual(stage.targetPan, stage.pan)
+  }
+})
+
+test('the three shore scenes orbit freely above sea level, including after zoom and reset', () => {
+  for (const world of Object.values(worlds)) {
+    const stage = camera()
+    stage.current = { orbital: true, world }
+    stage.viewportWidth = 960
+    stage.drag(-1900, -1500)
+    assert.ok(stage.aim.x < -2 * Math.PI)
+    assert.ok(Math.abs(world.pitch + stage.aim.y - 0.11) < 1e-8)
+    stage.drag(5000, 1500)
+    assert.ok(stage.aim.x > 2 * Math.PI)
+    assert.ok(Math.abs(world.pitch + stage.aim.y - 1.08) < 1e-8)
+    stage.angle.copy(stage.aim)
+    stage.zoom = stage.targetZoom = 2
+    stage.frameOrbit(-Math.PI / 6, true)
+    assert.equal(stage.yawDegrees, 330)
+    assert.equal(stage.angle.y, 0)
+    assert.equal(stage.targetZoom, 1)
+    assert.ok(stage.cameraSettled)
   }
 })
