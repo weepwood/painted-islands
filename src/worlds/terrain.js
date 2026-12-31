@@ -83,7 +83,7 @@ export function terrain(scene) {
   const { id, art, height, rand, detail, mark, stone, sea, soil } = scene
   const garden = id === 'garden', river = id === 'river'
   const shadows = sites(scene).map(({ x, z, h, pose }) => {
-    const seated = pose === 'sit' || pose === 'recline'
+    const seated = pose === 'sit' || pose === 'seatedDress' || pose === 'picnic' || pose === 'recline'
     const width = seated ? h * .43 : max(6, h * .123)
     return { x: seated ? x - width * .46 : x, z, width, depth: seated ? width * .59 : width * .83 }
   })

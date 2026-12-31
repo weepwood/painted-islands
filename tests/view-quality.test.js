@@ -16,7 +16,7 @@ const locations = sites(scene)
 const lady = locations.find(p => p.pose === 'parasol')
 const man = locations.find(p => p.pose === 'gentleman')
 
-for (const detail of [1, 1.62]) {
+for (const [detail, budget] of [[1, 174000], [1.62, 73000], [2.4, 37000]]) {
   test('independent parasol, shoulders, skirt, hat, shoes and contact at spacing ' + detail, () => {
     let seed = 17
     const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
@@ -28,7 +28,7 @@ for (const detail of [1, 1.62]) {
     const sampler = { ...scene, point, ...geometry(point, rand, detail, false) }
     walkers(sampler)
     assert.equal(locations.length, 24)
-    assert.ok(points.length < (detail === 1 ? 174000 : 73000))
+    assert.ok(points.length < budget)
     for (const site of locations) {
       assert.ok(points.some(([x,y,z]) => Math.hypot(x-site.x,z-site.z) < .5*site.h &&
         Math.abs(y-scene.height(x,z)) < 2.5), 'missing contact at ' + site.x)
