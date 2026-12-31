@@ -5,6 +5,14 @@
   color-scheme: dark;
   --paper: #f6f0e2;
   --gold: #e9c786;
+  --accent: #e7c47a;
+  --accent-rgb: 231, 196, 122;
+  --ink: #d8e5ff;
+  --ink-rgb: 216, 229, 255;
+  --panel: #07162d;
+  --panel-rgb: 7, 22, 45;
+  --fog: #315784;
+  --fog-rgb: 49, 87, 132;
   --pad: clamp(26px, 4vw, 84px);
   --bottom: clamp(32px, 6.4vh, 76px);
   --serif: 'Cormorant Garamond', Georgia, serif;
@@ -28,6 +36,7 @@ p {
 body {
   overflow: hidden;
   user-select: none;
+  background: var(--panel);
 }
 [hidden] {
   display: none !important;
@@ -37,9 +46,27 @@ main,
   position: fixed;
   inset: 0;
 }
+main {
+  isolation: isolate;
+  background: var(--panel);
+}
+main::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.13;
+  mix-blend-mode: soft-light;
+  background-image:
+    repeating-linear-gradient(102deg, transparent 0 7px, #fff1 7px 8px, transparent 8px 16px),
+    repeating-linear-gradient(12deg, transparent 0 13px, #0002 13px 14px, transparent 14px 29px),
+    radial-gradient(circle at 20% 22%, rgb(var(--accent-rgb) / 0.22), transparent 42%);
+}
 #stage {
   touch-action: none;
   cursor: grab;
+  z-index: 0;
 }
 #stage:active {
   cursor: grabbing;
@@ -73,6 +100,7 @@ nav,
 .modes,
 #status {
   position: absolute;
+  z-index: 2;
 }
 header {
   justify-content: space-between;
@@ -84,6 +112,7 @@ header {
   letter-spacing: -0.032em;
   gap: 11px;
   text-shadow: 0 1px 3px #050916e0, 0 1px 12px #05091699;
+  color: var(--ink);
 }
 .brand img {
   width: 1.32em;
@@ -109,13 +138,13 @@ button {
   pointer-events: auto;
 }
 button:hover {
-  color: var(--gold);
+  color: var(--accent);
 }
 button:active {
   transform: scale(0.94);
 }
 button:focus-visible {
-  outline: 1px solid var(--gold);
+  outline: 1px solid var(--accent);
   outline-offset: 4px;
 }
 button:disabled {
@@ -136,6 +165,7 @@ svg {
   font-size: 13px;
   color: #e4e3db;
   pointer-events: auto;
+  color: var(--ink);
 }
 .tools svg {
   width: 18px;
@@ -197,7 +227,7 @@ nav > button {
   transform: rotate(-42deg);
 }
 #audio[aria-pressed='true'] {
-  color: var(--gold);
+  color: var(--accent);
 }
 #audio[aria-pressed='true'] i {
   animation-name: wave;
@@ -219,6 +249,10 @@ nav > button {
   max-width: min(34vw, 520px);
   text-shadow: 0 1px 3px #050916e0, 0 1px 15px #050916bd;
   pointer-events: none;
+  padding: 13px 18px 13px 17px;
+  border-left: 1px solid rgb(var(--accent-rgb) / 0.62);
+  background: linear-gradient(90deg, rgb(var(--panel-rgb) / 0.3), transparent 88%);
+  box-shadow: -12px 0 26px rgb(var(--panel-rgb) / 0.18);
 }
 .index {
   font-size: 12px;
@@ -228,12 +262,12 @@ nav > button {
   font-variant-numeric: tabular-nums;
 }
 #number {
-  color: var(--gold);
+  color: var(--accent);
 }
 .rule {
   width: 48px;
   height: 1px;
-  background: linear-gradient(to right, var(--gold) var(--position, 25%), #e4cf9f45 var(--position, 25%));
+  background: linear-gradient(to right, var(--accent) var(--position, 25%), rgb(var(--accent-rgb) / 0.28) var(--position, 25%));
 }
 h1 {
   font: 500 clamp(36px, 3.8vw, 64px)/0.98 var(--serif);
@@ -257,16 +291,16 @@ h1 {
 #credit b {
   font-weight: 400;
   margin: 0 0.82em;
-  color: #d6b978;
+  color: var(--accent);
 }
 .modes {
   left: 50%;
   transform: translateX(-50%);
   bottom: var(--bottom);
-  border: 1px solid #eaedff29;
+  border: 1px solid rgb(var(--ink-rgb) / 0.18);
   border-radius: 30px;
   padding: 4px;
-  background: #09101c99;
+  background: linear-gradient(135deg, rgb(var(--panel-rgb) / 0.85), rgb(var(--panel-rgb) / 0.55));
   backdrop-filter: blur(12px);
   box-shadow: 0 4px 18px #0001;
 }
@@ -282,9 +316,9 @@ h1 {
   color: var(--paper);
 }
 .modes button[aria-pressed='true'] {
-  color: #f3d396;
-  background: #ebc48026;
-  box-shadow: inset 0 0 0 1px #eac78933;
+  color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.16);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.34), inset 0 0 18px rgb(var(--accent-rgb) / 0.08);
 }
 .modes svg {
   width: 16px;
@@ -308,12 +342,12 @@ nav svg {
   width: 56px;
   height: 56px;
   position: relative;
-  color: var(--gold);
+  color: var(--accent);
   border-radius: 50%;
-  border: 1px solid #e9c78675;
+  border: 1px solid rgb(var(--accent-rgb) / 0.58);
 }
 #play:hover {
-  background: #e9c78617;
+  background: rgb(var(--accent-rgb) / 0.12);
 }
 .ring {
   width: 56px;
@@ -340,12 +374,14 @@ nav svg {
   translate: -50% -50%;
   font-size: 13px;
   letter-spacing: 0.14em;
-  color: #eee2c4;
+  color: var(--ink);
   text-align: center;
   pointer-events: none;
   padding: 12px 18px;
   border-radius: 25px;
-  background: #09101ce0;
+  border: 1px solid rgb(var(--accent-rgb) / 0.32);
+  background: linear-gradient(135deg, rgb(var(--panel-rgb) / 0.94), rgb(var(--panel-rgb) / 0.78));
+  box-shadow: 0 12px 34px rgb(var(--panel-rgb) / 0.38);
 }
 dialog {
   background: transparent;
@@ -358,11 +394,16 @@ dialog {
   overscroll-behavior: contain;
 }
 dialog::backdrop {
-  background: #040913ec;
+  background: rgb(var(--panel-rgb) / 0.93);
   backdrop-filter: blur(26px);
 }
 .drawer {
   padding: 12px;
+  border: 1px solid rgb(var(--accent-rgb) / 0.26);
+  background:
+    linear-gradient(135deg, rgb(var(--panel-rgb) / 0.98), rgb(var(--panel-rgb) / 0.9)),
+    repeating-linear-gradient(102deg, transparent 0 9px, rgb(var(--ink-rgb) / 0.025) 9px 10px);
+  box-shadow: 0 24px 90px rgb(var(--panel-rgb) / 0.52), inset 0 1px rgb(var(--ink-rgb) / 0.1);
 }
 .top {
   justify-content: space-between;
@@ -387,7 +428,7 @@ h2 {
   min-width: 0;
 }
 #list button[aria-current='true'] {
-  color: var(--gold);
+  color: var(--accent);
 }
 .preview {
   width: 100%;
@@ -396,6 +437,7 @@ h2 {
   margin-bottom: 8px;
   box-shadow: 0 8px 24px #0004;
   border-radius: 3px;
+  border: 1px solid rgb(var(--accent-rgb) / 0.2);
 }
 .preview img {
   width: 100%;
@@ -417,7 +459,7 @@ h2 {
 #add {
   gap: 7px;
   margin-top: 35px;
-  color: var(--gold);
+  color: var(--accent);
   font-size: 13px;
 }
 #add span {
@@ -437,7 +479,7 @@ h2 {
 }
 #view-angle,
 .view-list button span:last-child {
-  color: var(--gold);
+  color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
 .view-list {
@@ -459,7 +501,7 @@ h2 {
   background-color: #0b1528;
   background-size: 200% 200%;
   border-radius: 5px;
-  box-shadow: inset 0 0 0 1px #eaedff29;
+  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.18);
 }
 #viewpoints[open] .view-preview {
   background-image: url('../docs/starry-night.jpg');
@@ -474,7 +516,7 @@ h2 {
   background-position: right bottom;
 }
 .view-list [aria-current='true'] .view-preview {
-  box-shadow: inset 0 0 0 2px var(--gold);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 .view-list [aria-current='true'] .view-preview::after {
   content: '✓';
@@ -485,8 +527,8 @@ h2 {
   line-height: 22px;
   text-align: center;
   border-radius: 50%;
-  color: #09101c;
-  background: var(--gold);
+  color: var(--panel);
+  background: var(--accent);
 }
 #view-hint {
   margin-top: 26px;
@@ -692,11 +734,11 @@ h2 {
   width: calc(100% - var(--pad) * 2);
   height: 24px;
   appearance: none;
-  background: linear-gradient(to right, #e9c786 var(--played), #ffffff30 var(--played)) center / 100% 2px
+  background: linear-gradient(to right, var(--accent) var(--played), rgb(var(--ink-rgb) / 0.2) var(--played)) center / 100% 2px
     no-repeat;
   cursor: ew-resize;
   touch-action: none;
-  accent-color: var(--gold);
+  accent-color: var(--accent);
 }
 #seek::-webkit-slider-thumb {
   appearance: none;
@@ -704,7 +746,7 @@ h2 {
   height: 9px;
   width: 9px;
   border-radius: 50%;
-  background: var(--gold);
+  background: var(--accent);
   box-shadow: 0 0 9px #f4bb5766;
 }
 #seek::-moz-range-thumb {
@@ -712,10 +754,10 @@ h2 {
   height: 9px;
   width: 9px;
   border-radius: 50%;
-  background: var(--gold);
+  background: var(--accent);
 }
 #seek:focus-visible {
-  outline: 1px solid var(--gold);
+  outline: 1px solid var(--accent);
 }
 #stage::after {
   content: '';
@@ -732,9 +774,9 @@ h2 {
 #orbit-tools {
   display: flex;
   align-items: center;
-  border: 1px solid #e6c08554;
+  border: 1px solid rgb(var(--accent-rgb) / 0.34);
   border-radius: 99px;
-  background: #09101c99;
+  background: rgb(var(--panel-rgb) / 0.62);
 }
 #orbit-tools button {
   gap: 7px;
@@ -744,7 +786,7 @@ h2 {
   padding: 0 11px;
 }
 #orbit {
-  color: var(--gold);
+  color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
 #angle {
@@ -759,11 +801,11 @@ h2 {
   left: 0;
   width: 1px;
   height: 16px;
-  background: #e6c08554;
+  background: rgb(var(--accent-rgb) / 0.34);
 }
 #orbit[aria-pressed='true'],
 #orbit-tools button:hover {
-  background: #e6c08521;
+  background: rgb(var(--accent-rgb) / 0.12);
 }
 @media (max-width: 690px) {
   #orbit-tools {

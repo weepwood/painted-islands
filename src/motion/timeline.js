@@ -6,7 +6,9 @@ export function transitionFor(from,to){
  return from.work.night ? nocturne : ribbon
 }
 
-export const durations=[7.35,3.9,1.85,3.55]
+// The hand-off remains long enough to read the brush flight while keeping
+// navigation lively. These are the public timings used by the progress UI.
+export const durations=[5.2,3.0,1.45,2.8]
 export function pulseAt(family,t){
   const wave = Math.sin(Math.PI*t)
   if(family===clouds)return wave*(.69+.30*Math.sin(4*Math.PI*t))

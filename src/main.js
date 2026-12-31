@@ -4,7 +4,7 @@ import './style.css'
 import { Stage } from './stage.js'
 import { orbitPeriod } from './starry/model.js'
 import { Sound } from './audio.js'
-import { works, clamp } from './paint.js'
+import { works, clamp, themeFor } from './paint.js'
 
 const byId = (id) => document.getElementById(id)
 const stageElement = byId('stage'),
@@ -36,8 +36,32 @@ let elapsed = 0,
   queued = null,
   idleTimer
 
+function mixRgb(a, b, t) {
+  const left = a.split(',').map(Number)
+  const right = b.split(',').map(Number)
+  return left.map((value, i) => Math.round(value + (right[i] - value) * t)).join(',')
+}
+function applyTheme(from, to = from, amount = 1) {
+  const a = themeFor(from), b = themeFor(to)
+  const accentRgb = mixRgb(a.accentRgb, b.accentRgb, amount)
+  const inkRgb = mixRgb(a.inkRgb, b.inkRgb, amount)
+  const panelRgb = mixRgb(a.panelRgb, b.panelRgb, amount)
+  const fogRgb = mixRgb(a.fogRgb, b.fogRgb, amount)
+  mainElement.style.setProperty('--accent-rgb', accentRgb)
+  mainElement.style.setProperty('--accent', `rgb(${accentRgb})`)
+  mainElement.style.setProperty('--gold', `rgb(${accentRgb})`)
+  mainElement.style.setProperty('--ink-rgb', inkRgb)
+  mainElement.style.setProperty('--ink', `rgb(${inkRgb})`)
+  mainElement.style.setProperty('--panel-rgb', panelRgb)
+  mainElement.style.setProperty('--panel', `rgb(${panelRgb})`)
+  mainElement.style.setProperty('--fog-rgb', fogRgb)
+  mainElement.style.setProperty('--fog', `rgb(${fogRgb})`)
+  mainElement.dataset.theme = b === a ? from.id : amount < 0.5 ? from.id : to.id
+}
+
 const idleDelay = 4200
 function wakeControls() {
+  stage?.noteInteraction()
   mainElement.classList.remove('ui-idle')
   clearTimeout(idleTimer)
   if (!reduced && !dialog.open && !viewpoints.open)
@@ -52,8 +76,9 @@ function notice(text, duration = 0) {
   message.hidden = !text
   if (duration) noticeTimer = setTimeout(() => notice(''), duration)
 }
-function label(i, plane, animate = true) {
+function label(i, plane, animate = true, theme = true) {
   const work = works[i]
+  if (theme) applyTheme(work)
   byId('number').textContent = two(i + 1)
   byId('total').textContent = two(works.length)
   const meta = document.querySelector('.meta')
@@ -185,6 +210,7 @@ async function change(i, plane = flat) {
       duration: reduced ? 0.65 : durations[family],
       labelled: false,
     }
+    mainElement.dataset.transitionFamily = String(family)
     stage.transition(next, family)
     seek.hidden = false
     seek.value = 0
@@ -213,6 +239,8 @@ function finish() {
   flat = finished.flat
   if (!finished.labelled) label(index, flat, false)
   transition = null
+  delete mainElement.dataset.transitionFamily
+  applyTheme(works[index])
   seek.hidden = true
   rest = 0
   playState()
@@ -225,9 +253,10 @@ function setProgress(t, manual = false) {
   const tr = transition
   if (!tr) return
   tr.progress = clamp(t, 0, 1)
+  applyTheme(works[index], works[tr.i], tr.progress)
   const showNext = tr.progress >= (tr.family === 0 ? 0.49 : 0.5)
   if (showNext !== tr.labelled) {
-    label(showNext ? tr.i : index, showNext ? tr.flat : flat, !manual && tr.i !== index)
+    label(showNext ? tr.i : index, showNext ? tr.flat : flat, !manual && tr.i !== index, false)
     tr.labelled = showNext
     byId('painting').setAttribute('aria-pressed', tr.flat)
     byId('island').setAttribute('aria-pressed', !tr.flat)

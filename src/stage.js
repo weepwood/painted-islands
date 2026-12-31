@@ -4,12 +4,18 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { brushVertex, brushFragment, landscapeVertex, skyVertex, skyFragment } from './shaders.js'
-import { works, layers, clamp, sample } from './paint.js'
+import { works, layers, clamp, sample, themeFor } from './paint.js'
 import { immersion, minZoom, maxZoom, subjectFit, subjectFocus } from './framing.js'
 
-const tint = (w) => (w.night ? new THREE.Vector3(0.068, 0.146, 0.277) : new THREE.Vector3(0.103, 0.185, 0.26))
+const rgbVector = (value) => {
+  const [r, g, b] = value.split(',').map(Number)
+  return new THREE.Vector3(r / 255, g / 255, b / 255)
+}
+const tint = (w) => rgbVector(themeFor(w).fogRgb)
+const accent = (w) => rgbVector(themeFor(w).accentRgb)
 const uniform = (value) => ({ value })
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
+export const atmosphereBudget = Object.freeze({ desktop: 96, touch: 42 })
 export class Stage {
   constructor(host) {
     this.scene = new THREE.Scene()
@@ -28,11 +34,15 @@ export class Stage {
     this.composer.addPass(new RenderPass(this.scene, this.camera))
     this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.34, 0.58, 0.96)
     this.composer.addPass(this.bloom)
+    this.reducedMotion = matchMedia('(prefers-reduced-motion:reduce)').matches
+    this.coarsePointer = matchMedia('(pointer:coarse)').matches
+    this.motionIdle = 0
     this.backdrop()
+    this.foregroundAtmosphere()
     this.root = new THREE.Group()
     this.scene.add(this.root)
     this.cache = new Map()
-    this.samples = matchMedia('(pointer:coarse)').matches ? 540 : 724
+    this.samples = this.coarsePointer ? 540 : 724
     this.aim = new THREE.Vector2()
     this.angle = new THREE.Vector2()
     this.pan = new THREE.Vector2()
@@ -46,6 +56,8 @@ export class Stage {
     this.sky = {
       aspect: uniform(new THREE.Vector2()),
       hue: uniform(tint(works[0])),
+      fog: uniform(rgbVector(themeFor(works[0]).fogRgb)),
+      haze: uniform(0.24),
       shadow: uniform(1),
     }
     const plane = new THREE.Mesh(
@@ -68,7 +80,7 @@ export class Stage {
     this.dust = new THREE.Points(
       geo,
       new THREE.ShaderMaterial({
-        uniforms: { time: uniform(0), dpr: uniform(1) },
+        uniforms: { time: uniform(0), dpr: uniform(1), color: uniform(accent(works[0])) },
         vertexShader: `
         uniform float time,dpr;
         varying float brightness;
@@ -82,13 +94,134 @@ export class Stage {
         }`,
         fragmentShader: `
         varying float brightness;
-        void main(){gl_FragColor=vec4(.97,.85,.59,brightness*(1.-smoothstep(.05,.5,length(gl_PointCoord-.5))));}`,
+        uniform vec3 color;
+        void main(){gl_FragColor=vec4(color,brightness*(1.-smoothstep(.05,.5,length(gl_PointCoord-.5))));}`,
         transparent: true,
         depthWrite: false,
       }),
     )
     this.dust.renderOrder = -10
     this.scene.add(this.dust)
+  }
+  foregroundAtmosphere() {
+    // A deliberately small fixed pool keeps the foreground tactile without
+    // turning the atmosphere into another full painting pass.
+    const count = this.coarsePointer ? atmosphereBudget.touch : atmosphereBudget.desktop
+    let seed = 73191
+    const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+    const origin = new Float32Array(count * 3)
+    const brush = new Float32Array(count * 3)
+    const ink = new Float32Array(count * 4)
+    for (let i = 0; i < count; i++) {
+      const n = i * 3
+      const k = i * 4
+      origin[n] = rand() * 2 - 1
+      origin[n + 1] = rand() * 2 - 1
+      origin[n + 2] = rand()
+      brush[n] = 18 + rand() * 46
+      brush[n + 1] = 7 + rand() * 28
+      brush[n + 2] = rand() * Math.PI * 2
+      ink[k] = rand()
+      ink[k + 1] = rand()
+      ink[k + 2] = rand()
+      ink[k + 3] = rand()
+    }
+    const geometry = new THREE.InstancedBufferGeometry()
+    geometry.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3),
+    )
+    geometry.setIndex([0, 1, 2, 0, 2, 3])
+    geometry.setAttribute('origin', new THREE.InstancedBufferAttribute(origin, 3))
+    geometry.setAttribute('brush', new THREE.InstancedBufferAttribute(brush, 3))
+    geometry.setAttribute('brushSeed', new THREE.InstancedBufferAttribute(ink, 4))
+    geometry.instanceCount = count
+    this.atmosphere = new THREE.Mesh(
+      geometry,
+      new THREE.ShaderMaterial({
+        uniforms: {
+          time: uniform(0),
+          viewport: uniform(new THREE.Vector2()),
+          dpr: uniform(1),
+          accent: uniform(accent(works[0])),
+          pigment: uniform(rgbVector(themeFor(works[0]).inkRgb)),
+          fog: uniform(rgbVector(themeFor(works[0]).fogRgb)),
+          style: uniform(works[0].atmosphere),
+          opacity: uniform(this.reducedMotion ? 0 : 0.12),
+          transition: uniform(0),
+          pulse: uniform(0),
+        },
+        vertexShader: `
+          uniform float time, style, opacity, transition;
+          uniform vec2 viewport;
+          attribute vec3 origin, brush;
+          attribute vec4 brushSeed;
+          varying vec2 uv;
+          varying float seed, glow;
+          void main(){
+            seed=brushSeed.x*31.7+brushSeed.y*7.1;
+            vec2 p=origin.xy*viewport*.58;
+            float drift=sin(time*.11+seed)*(.8+transition*.9);
+            float sweep=cos(time*.07+seed*1.7);
+            if(style<.5){
+              vec2 r=p;
+              float spin=.032*sin(time*.16+seed)+.015*transition;
+              p=r+vec2(-r.y,r.x)*spin+vec2(sweep*8.,drift*13.);
+            }else if(style<1.5){
+              p+=vec2(sweep*11.,drift*8.)+vec2(transition*26.*(origin.y+.2),0.);
+            }else if(style<2.5){
+              p.x+=time*3.2+origin.y*30.;
+              p.y+=sin(time*.18+origin.x*4.+seed)*9.;
+            }else{
+              p.x+=sweep*8.;
+              p.y+=sin(time*.21+p.x*.025+seed)*5.;
+            }
+            float sizeFactor=style<2.5?1.:1.22;
+            vec3 world=vec3(p,560.+origin.z*210.);
+            vec4 view=modelViewMatrix*vec4(world,1.);
+            float cs=cos(brush.z), sn=sin(brush.z);
+            view.xy+=mat2(cs,sn,-sn,cs)*(position.xy*brush.xy*sizeFactor);
+            gl_Position=projectionMatrix*view;
+            uv=position.xy*2.;
+            glow=.55+.45*brushSeed.z;
+          }`,
+        fragmentShader: `
+          uniform vec3 accent, pigment, fog;
+          uniform float style, opacity, transition, pulse;
+          varying vec2 uv;
+          varying float seed, glow;
+          void main(){
+            vec2 p=uv;
+            float edge;
+            if(style<.5){
+              float r=length(p);
+              edge=r+.16*sin(5.*p.x+seed)*sin(4.*p.y-seed);
+            }else if(style<1.5){
+              edge=dot(p,p)+.08*sin(8.*p.x+seed);
+            }else if(style<2.5){
+              edge=abs(p.y)*.72+abs(p.x)*.18+.08*sin(6.*p.x+seed);
+            }else{
+              edge=abs(p.y)*.62+abs(p.x)*.22+.08*sin(7.*p.x+seed);
+            }
+            if(edge>1.) discard;
+            float softness=1.-smoothstep(.45,1.,edge);
+            float alpha=opacity*(.44+.22*glow)*softness;
+            if(style<1.5) alpha*=.82+.18*sin(seed+transition*6.);
+            if(style>1.5) alpha*=.72;
+            vec3 color=mix(pigment,accent,.48+.22*sin(seed));
+            if(style>1.5) color=mix(fog,accent,.25+.25*glow);
+            color*=1.+pulse*.14;
+            gl_FragColor=vec4(color,alpha);
+          }`,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    )
+    this.atmosphere.frustumCulled = false
+    this.atmosphere.renderOrder = 30
+    this.scene.add(this.atmosphere)
   }
   resize(w = window.innerWidth, h = window.innerHeight, ratio = window.devicePixelRatio || 1) {
     this.viewportWidth = w
@@ -108,6 +241,10 @@ export class Stage {
     this.viewHeight = h / unit
     this.sky.aspect.value.set(this.viewWidth / 800, this.viewHeight / 800)
     this.dust.material.uniforms.dpr.value = dpr
+    if (this.atmosphere) {
+      this.atmosphere.material.uniforms.viewport.value.set(this.viewWidth, this.viewHeight)
+      this.atmosphere.material.uniforms.dpr.value = dpr
+    }
     // The far sky is up to 1,140 units behind the village. Cover at
     // 2.45x can move it nearly five viewport lengths from the origin.
     camera.position.z = 7 * Math.max(this.viewWidth, this.viewHeight)
@@ -115,6 +252,10 @@ export class Stage {
     camera.updateProjectionMatrix()
     this.limitPan(this.pan, this.zoom)
     this.limitPan()
+    this.dirty = true
+  }
+  noteInteraction() {
+    this.motionIdle = 0
     this.dirty = true
   }
   async prepare(work, flat) {
@@ -166,6 +307,9 @@ export class Stage {
       extensions,
       shared,
       tint: tint(work),
+      accent: accent(work),
+      fog: rgbVector(themeFor(work).fogRgb),
+      ink: rgbVector(themeFor(work).inkRgb),
       key,
     }
     this.cache.set(key, set)
@@ -205,6 +349,7 @@ export class Stage {
     this.reset()
   }
   reset() {
+    this.noteInteraction?.()
     this.turning = false
     this.targetZoom = 1
     if (this.current?.orbital) this.angle.x = wrapAngle(this.angle.x)
@@ -219,6 +364,7 @@ export class Stage {
     pan.y = clamp(pan.y, -y, y)
   }
   zoomAt(ratio, clientX, clientY) {
+    this.noteInteraction?.()
     const next = clamp(this.targetZoom * ratio, minZoom, maxZoom)
     const offset = new THREE.Vector2(
       clientX / this.unit - this.viewWidth / 2,
@@ -237,6 +383,7 @@ export class Stage {
   }
   frameOrbit(yaw, instant = false) {
     if (!this.canOrbit) return
+    this.noteInteraction?.()
     this.reset()
     // Start at the visible angle, even if a previous turn is still settling.
     this.aim.x = this.angle.x + wrapAngle(yaw - this.angle.x)
@@ -249,11 +396,13 @@ export class Stage {
   }
   turn(delta) {
     if (!this.canOrbit) return
+    this.noteInteraction?.()
     this.turning = false
     this.aim.x += delta
     this.dirty = true
   }
   drag(dx, dy, rotate = false) {
+    this.noteInteraction?.()
     if (this.targetZoom > 1.02 && !(this.canOrbit && rotate)) {
       this.targetPan.x += dx / this.unit
       this.targetPan.y -= dy / this.unit
@@ -276,6 +425,8 @@ export class Stage {
   draw(time, dt, progress, pulse) {
     const { current, arriving, root } = this
     if (!current) return
+    if (!this.reducedMotion) this.motionIdle = Math.min(6, this.motionIdle + dt)
+    const idle = this.reducedMotion ? 0 : THREE.MathUtils.smoothstep(this.motionIdle, 1.2, 3.4)
     const blend = arriving ? progress : 0
     const arc = Math.sin(Math.PI * blend)
     const damping = 1 - Math.exp(-dt * (this.canOrbit ? 12 : 7.8))
@@ -287,16 +438,36 @@ export class Stage {
     const driftWeight = current.orbital?Math.min(1,blend*5):arriving?.orbital?Math.min(1,(1-blend)*5):1
     root.rotation.y = this.canOrbit
       ? 0
-      : this.angle.x + driftWeight * drift * (0.038 * Math.sin(time * 0.265) + arc * 0.086)
-    root.rotation.x = this.canOrbit ? 0 : this.angle.y + driftWeight * drift * (0.018 * Math.sin(time * 0.36) - arc * 0.045)
-    root.position.y = this.pan.y
-    root.position.x = this.pan.x
-    const breathe = 1 + drift * 0.018 * Math.sin(time * 0.41)
+      : this.angle.x + idle * driftWeight * drift * (0.038 * Math.sin(time * 0.265) + arc * 0.086)
+    root.rotation.x =
+      this.canOrbit ? 0 : this.angle.y + idle * driftWeight * drift * (0.018 * Math.sin(time * 0.36) - arc * 0.045)
+    root.position.y = this.pan.y + idle * drift * 1.8 * Math.sin(time * 0.31)
+    root.position.x = this.pan.x + idle * drift * 1.4 * Math.cos(time * 0.27)
+    const breathe = 1 + idle * drift * 0.018 * Math.sin(time * 0.41)
     root.scale.setScalar(this.zoom * breathe * (1 - arc * (this.family === 0 ? 0.095 : 0.066)))
     this.dust.material.uniforms.time.value = time
+    this.dust.material.uniforms.color.value.copy(current.accent)
+    if (arriving) this.dust.material.uniforms.color.value.lerp(arriving.accent, blend)
     this.sky.hue.value.copy(current.tint)
     if (arriving) this.sky.hue.value.lerp(arriving.tint, blend)
+    this.sky.fog.value.copy(current.fog)
+    if (arriving) this.sky.fog.value.lerp(arriving.fog, blend)
+    this.sky.haze.value = 0.21 + (current.work.dots ? 0.05 : 0) + (arriving ? arc * 0.08 : 0)
     this.sky.shadow.value = (1 - flatness) * 0.34
+    const atmosphereUniforms = this.atmosphere.material.uniforms
+    atmosphereUniforms.time.value = time
+    atmosphereUniforms.accent.value.copy(current.accent)
+    atmosphereUniforms.pigment.value.copy(current.ink)
+    atmosphereUniforms.fog.value.copy(current.fog)
+    if (arriving) {
+      atmosphereUniforms.accent.value.lerp(arriving.accent, blend)
+      atmosphereUniforms.pigment.value.lerp(arriving.ink, blend)
+      atmosphereUniforms.fog.value.lerp(arriving.fog, blend)
+    }
+    atmosphereUniforms.style.value = arriving && blend >= 0.5 ? arriving.work.atmosphere || 0 : current.work.atmosphere || 0
+    atmosphereUniforms.transition.value = arriving ? arc : 0
+    atmosphereUniforms.pulse.value = pulse
+    atmosphereUniforms.opacity.value = this.reducedMotion ? 0 : 0.105 + (arriving ? arc * 0.09 : 0) + pulse * 0.025
     const amount = immersion(this.zoom)
     for (const set of [current, arriving]) {
       if (!set) continue

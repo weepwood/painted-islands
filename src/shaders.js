@@ -281,13 +281,15 @@ void main(){coords=position.xy; gl_Position=vec4(position.xy,.999,1.);}
 export const skyFragment = `
 varying vec2 coords;
 uniform vec2 aspect;
-uniform vec3 hue;
-uniform float shadow;
+uniform vec3 hue, fog;
+uniform float shadow, haze;
 void main(){
   vec2 p=coords*aspect;
   float l=length(p*vec2(.87,1.12)-vec2(0.,.095));
   float d=exp(-1.32*l*l);
   vec3 night=mix(vec3(.009,.019,.042),hue,d);
+  float horizon=1.-smoothstep(.06,1.02,abs(coords.y+.12));
+  night=mix(night,mix(hue,fog,.58),haze*horizon*.64);
   float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   float shade=dot(p*vec2(1.6,9.)+vec2(0.,5.7),p*vec2(1.6,9.)+vec2(0.,5.7));
   vec3 base=night*(1.-shadow*.58*exp(-shade));
