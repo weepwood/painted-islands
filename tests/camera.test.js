@@ -77,3 +77,71 @@ test('close-ups can rotate with Shift and preserve the existing pan', () => {
   stage.turn(2)
   assert.ok(stage.aim.x < -1)
 })
+
+test('orbit views take the short arc across zero and after many turns', () => {
+  const stage = camera()
+  stage.current.orbital = true
+  const rad = Math.PI / 180
+  for (const start of [-1801, -725, -91, 0, 89, 179, 181, 359, 1443]) {
+    for (const target of [0, 90, 180, 270]) {
+      stage.angle.x = start * rad
+      stage.frameOrbit(target * rad)
+      assert.equal(stage.yawDegrees, ((start % 360) + 360) % 360)
+      assert.ok(Math.abs(stage.aim.x - stage.angle.x) <= Math.PI + 1e-10)
+      stage.angle.copy(stage.aim)
+      assert.equal(stage.yawDegrees, target)
+    }
+  }
+})
+
+test('reframing a close-up cancels orbit and retargets from the visible yaw', () => {
+  const stage = camera()
+  stage.current.orbital = true
+  stage.turning = true
+  stage.angle.set(0.2, -0.3)
+  stage.aim.set(0.4, -0.3)
+  stage.zoom = stage.targetZoom = 2
+  stage.pan.set(120, 65)
+  stage.targetPan.copy(stage.pan)
+  stage.frameOrbit(Math.PI)
+  assert.equal(stage.turning, false)
+  assert.equal(stage.targetZoom, 1)
+  assert.deepEqual(stage.targetPan.toArray(), [0, 0])
+  assert.equal(stage.aim.y, 0)
+  assert.equal(stage.zoom, 2)
+  assert.ok(!stage.cameraSettled)
+  stage.frameOrbit(1.5 * Math.PI)
+  assert.ok(Math.abs(stage.aim.x + Math.PI / 2) < 1e-10)
+})
+
+test('instant orbit views settle all camera axes and still allow manual turns and reset', () => {
+  const stage = camera()
+  stage.current.orbital = true
+  stage.angle.set(-0.7, 0.5)
+  stage.zoom = 2.45
+  stage.pan.set(30, -50)
+  stage.frameOrbit(Math.PI, true)
+  assert.ok(stage.cameraSettled)
+  assert.ok(stage.dirty)
+  assert.equal(stage.yawDegrees, 180)
+  assert.equal(stage.zoom, 1)
+  assert.deepEqual(stage.pan.toArray(), [0, 0])
+  stage.turn(Math.PI / 12)
+  assert.ok(!stage.cameraSettled)
+  stage.reset()
+  assert.deepEqual(stage.aim.toArray(), [0, 0])
+})
+
+test('orbit views leave other paintings and departing islands untouched', () => {
+  const stage = camera()
+  stage.zoom = stage.targetZoom = 1.6
+  stage.aim.set(0.1, 0.05)
+  stage.frameOrbit(Math.PI, true)
+  stage.current.orbital = true
+  stage.arriving = {}
+  stage.frameOrbit(Math.PI, true)
+  assert.equal(stage.targetZoom, 1.6)
+  assert.equal(stage.zoom, 1.6)
+  assert.deepEqual(stage.aim.toArray(), [0.1, 0.05])
+  assert.deepEqual(stage.angle.toArray(), [0, 0])
+})

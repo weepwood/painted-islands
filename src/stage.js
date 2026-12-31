@@ -218,6 +218,21 @@ export class Stage {
   get canOrbit() {
     return !!this.current?.orbital && !this.arriving
   }
+  get yawDegrees() {
+    return ((Math.round((this.angle.x * 180) / Math.PI) % 360) + 360) % 360
+  }
+  frameOrbit(yaw, instant = false) {
+    if (!this.canOrbit) return
+    this.reset()
+    // Start at the visible angle, even if a previous turn is still settling.
+    this.aim.x = this.angle.x + wrapAngle(yaw - this.angle.x)
+    if (instant) {
+      this.angle.copy(this.aim)
+      this.pan.copy(this.targetPan)
+      this.zoom = this.targetZoom
+    }
+    this.dirty = true
+  }
   turn(delta) {
     if (!this.canOrbit) return
     this.turning = false

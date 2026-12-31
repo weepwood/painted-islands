@@ -409,6 +409,79 @@ h2 {
 #add span {
   font-size: 20px;
 }
+#viewpoints {
+  width: min(960px, 88vw);
+}
+#view-current,
+#view-hint {
+  color: #c3c6ce;
+  font-size: 13px;
+  line-height: 1.7;
+}
+#view-current {
+  margin: 0 12px 0 auto;
+}
+#view-angle,
+.view-list button span:last-child {
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.view-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 22px clamp(12px, 1.6vw, 20px);
+}
+.view-list button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px 4px;
+  text-align: left;
+}
+.view-preview {
+  grid-column: 1 / -1;
+  width: 100%;
+  aspect-ratio: 6 / 5;
+  position: relative;
+  background-color: #0b1528;
+  background-size: 200% 200%;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px #eaedff29;
+}
+#viewpoints[open] .view-preview {
+  background-image: url('../docs/starry-night.jpg');
+}
+[data-yaw='90'] .view-preview {
+  background-position: right top;
+}
+[data-yaw='180'] .view-preview {
+  background-position: left bottom;
+}
+[data-yaw='270'] .view-preview {
+  background-position: right bottom;
+}
+.view-list [aria-current='true'] .view-preview {
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+.view-list [aria-current='true'] .view-preview::after {
+  content: '✓';
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 22px;
+  line-height: 22px;
+  text-align: center;
+  border-radius: 50%;
+  color: #09101c;
+  background: var(--gold);
+}
+#view-hint {
+  margin-top: 26px;
+}
+@media (pointer: coarse) {
+  #view-hint span {
+    display: none;
+  }
+}
 @media (max-aspect-ratio: 13/10) {
   .meta {
     max-width: 35vw;
@@ -498,6 +571,14 @@ h2 {
     grid-template-columns: repeat(2, 1fr);
     font-size: 12px;
   }
+  .view-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #view-current,
+  #view-hint,
+  .view-list {
+    font-size: 12px;
+  }
   .drawer {
     padding: 6px;
   }
@@ -545,6 +626,20 @@ h2 {
   .ring {
     width: 42px;
     height: 42px;
+  }
+  #viewpoints {
+    max-width: 210dvh;
+  }
+  #viewpoints .top {
+    margin-bottom: 10px;
+  }
+  #view-hint {
+    margin-top: 12px;
+  }
+  @media (min-width: 560px) {
+    .view-list {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
   }
 }
 @media (max-width: 365px) {
@@ -620,32 +715,54 @@ h2 {
 #stage.detail::after {
   opacity: 1;
 }
-#orbit {
-  gap: 7px;
-  font-size: 12px;
-  min-height: 32px;
-  color: var(--gold);
+#orbit-tools {
+  display: flex;
+  align-items: center;
   border: 1px solid #e6c08554;
   border-radius: 99px;
+  background: #09101c99;
+}
+#orbit-tools button {
+  gap: 7px;
+  font-size: 12px;
+  min-height: 36px;
+  border-radius: 99px;
   padding: 0 11px;
+}
+#orbit {
+  color: var(--gold);
   font-variant-numeric: tabular-nums;
 }
 #angle {
   min-width: 32px;
 }
+#views {
+  position: relative;
+}
+#views::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 16px;
+  background: #e6c08554;
+}
 #orbit[aria-pressed='true'],
-#orbit:hover {
+#orbit-tools button:hover {
   background: #e6c08521;
 }
 @media (max-width: 690px) {
-  #orbit {
+  #orbit-tools {
     position: fixed;
     top: max(82px, calc(env(safe-area-inset-top) + 62px));
     left: var(--pad);
   }
+  #orbit-tools button {
+    min-height: 44px;
+  }
 }
 @media (max-height: 520px) and (orientation: landscape) {
-  #orbit {
+  #orbit-tools {
     top: 51px;
   }
 }

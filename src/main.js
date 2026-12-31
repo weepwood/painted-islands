@@ -16,6 +16,9 @@ const sleepFrame = () => new Promise((resolve) => requestAnimationFrame(resolve)
 const sound = new Sound()
 const seek = byId('seek')
 const orbit = byId('orbit')
+const orbitTools = byId('orbit-tools')
+const viewpoints = byId('viewpoints')
+const viewButtons = [...viewpoints.querySelectorAll('[data-yaw]')]
 const dwell = 11
 let stage,
   index = 0,
@@ -89,8 +92,9 @@ function toggleOrbit() {
   }
 }
 function orbitState(dt, halted) {
-  orbit.hidden = !stage.canOrbit
-  if (orbit.hidden) return
+  const hidden = busy || !stage.canOrbit
+  if (orbitTools.hidden !== hidden) orbitTools.hidden = hidden
+  if (hidden) return
   if (!halted && stage.turning) stage.aim.x += (dt * 2 * Math.PI) / orbitPeriod
   const label = stage.turning ? '暂停环绕' : '自动环绕'
   if (orbit.getAttribute('aria-label') !== label) {
@@ -98,9 +102,28 @@ function orbitState(dt, halted) {
     orbit.setAttribute('aria-label', label)
     orbit.title = label + ' (O) · 拖动自由旋转'
   }
-  const degrees = ((Math.round((stage.angle.x * 180) / Math.PI) % 360) + 360) % 360
+  const degrees = stage.yawDegrees
   const text = degrees || stage.turning ? degrees + '°' : '360°'
   if (byId('angle').textContent !== text) byId('angle').textContent = text
+}
+function showViews() {
+  if (busy || !stage.canOrbit || dialog.open) return
+  const degrees = stage.yawDegrees
+  byId('view-angle').textContent = degrees + '°'
+  for (const button of viewButtons) {
+    const current = Number(button.dataset.yaw) === degrees
+    button.setAttribute('aria-current', current)
+    button.autofocus = current
+  }
+  viewpoints.showModal()
+}
+function chooseView(button) {
+  if (busy || !stage.canOrbit || dialog.open) return
+  if (viewpoints.open) viewpoints.close()
+  stage.frameOrbit((Number(button.dataset.yaw) * Math.PI) / 180, reduced)
+  playing = false
+  rest = 0
+  playState()
 }
 function togglePlay() {
   stage.turning = false
@@ -118,6 +141,8 @@ function togglePlay() {
 
 async function change(i, plane = flat) {
   if (!stage?.current) return
+  // A local image can finish decoding while the view picker is open.
+  if (viewpoints.open) viewpoints.close()
   if (busy) {
     queued = { i, plane }
     return
@@ -204,7 +229,8 @@ function setProgress(t, manual = false) {
 function render(now) {
   const dt = lastTime ? clamp((now - lastTime) * 0.001, 0, 0.1) : 0
   lastTime = now
-  const halted = paused || dialog.open || document.hidden
+  const obscured = dialog.open || viewpoints.open || document.hidden
+  const halted = paused || obscured
   orbitState(dt, halted)
   if (!halted) {
     elapsed += dt
@@ -218,7 +244,7 @@ function render(now) {
   }
   const progress = transition?.progress || 0
   sound.update(pulse, halted)
-  if (dialog.open || document.hidden) {
+  if (obscured) {
     requestAnimationFrame(render)
     return
   }
@@ -287,6 +313,12 @@ async function importFile(file) {
 
 function bind() {
   orbit.onclick = toggleOrbit
+  byId('views').onclick = showViews
+  byId('close-views').onclick = () => viewpoints.close()
+  viewpoints.onclick = (e) => {
+    if (e.target === viewpoints) viewpoints.close()
+  }
+  for (const button of viewButtons) button.onclick = () => chooseView(button)
   seek.oninput = () => {
     if (!transition) return
     paused = true
@@ -335,7 +367,10 @@ function bind() {
     }
   }
   window.onkeydown = (e) => {
-    if (dialog.open || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+    if (dialog.open || e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.isComposing) return
+    const view = viewButtons.find((button) => button.getAttribute('aria-keyshortcuts') === e.key)
+    if (view && !e.shiftKey) return chooseView(view)
+    if (viewpoints.open) return
     if (e.target === seek && e.key.startsWith('Arrow')) return
     if (e.key.toLowerCase() === 'o') toggleOrbit()
     if (e.key.toLowerCase() === 'a') stage.turn(-Math.PI / (e.shiftKey ? 2 : 12))
