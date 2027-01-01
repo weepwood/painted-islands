@@ -26,6 +26,8 @@ uniform vec3 uMist;
 uniform vec4 uGarden;
 #elif defined(STARRY)
 uniform vec4 uStarry;
+#elif defined(BEACON)
+uniform vec4 uBeacon;
 #endif
 #ifdef LAMP_COUNT
 uniform vec3 uLamps[LAMP_COUNT];
@@ -171,6 +173,12 @@ void main(){
 #elif defined(WATERSIDE)
   p.yz=tilt*p.yz;
   tangent.yz=tilt*tangent.yz;
+#ifdef BEACON
+  if(uPiece!=1){
+    vec4 lens=uBeacon;
+    ${pinhole}
+  }
+#endif
   if(uPiece==1 || (uPiece==10 && uWork==3)){
     if(p.z>-175.){gl_Position=vec4(2.,2.,0.,1.);return;}
     // Open the near hemisphere. At overview the sky ends in a broken
