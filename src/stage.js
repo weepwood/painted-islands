@@ -1,5 +1,6 @@
 import { gardenCamera, gardenOrbit } from './worlds/garden-perspective.js'
 import { beaconCamera } from './worlds/beacon-perspective.js'
+import { riverCamera } from './worlds/river-perspective.js'
 import { starryCamera } from './starry/perspective.js'
 import { Flow } from './motion/flow.js'
 import * as THREE from 'three'
@@ -340,11 +341,13 @@ export class Stage {
     else if (result.world) defines.WATERSIDE = 1
     if (result.world?.id === 'garden') defines.GARDEN = 1
     if (result.world?.id === 'beacon') defines.BEACON = 1
+    if (result.world?.id === 'river') defines.RIVER = 1
     if (work.id === 'starry' && result.orbital) defines.STARRY = 1
     const shared = {
       ...(defines.GARDEN && { uGarden: uniform(new THREE.Vector4()) }),
       ...(defines.STARRY && { uStarry: uniform(new THREE.Vector4()) }),
       ...(defines.BEACON && { uBeacon: uniform(new THREE.Vector4()) }),
+      ...(defines.RIVER && { uRiver: uniform(new THREE.Vector4()) }),
       uTime: uniform(0),
       uZoom: uniform(1),
       uFit: uniform(1),
@@ -565,6 +568,7 @@ export class Stage {
     subjectFocus(u.uFocus.value, this.viewWidth, this.viewHeight, set, u.uFit.value, view, amount)
     if (u.uGarden) gardenCamera(u.uGarden.value, view, amount)
     if (u.uBeacon) beaconCamera(u.uBeacon.value, view, amount)
+    if (u.uRiver) riverCamera(u.uRiver.value, view, amount)
     if (u.uStarry) starryCamera(u.uStarry.value, view, amount, this.viewWidth / u.uFit.value)
     u.uExtension.value = amount
     for (const mesh of set.extensions) mesh.visible = amount > .01

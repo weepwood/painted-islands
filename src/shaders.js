@@ -28,6 +28,8 @@ uniform vec4 uGarden;
 uniform vec4 uStarry;
 #elif defined(BEACON)
 uniform vec4 uBeacon;
+#elif defined(RIVER)
+uniform vec4 uRiver;
 #endif
 #ifdef LAMP_COUNT
 uniform vec3 uLamps[LAMP_COUNT];
@@ -176,6 +178,11 @@ void main(){
 #ifdef BEACON
   if(uPiece!=1){
     vec4 lens=uBeacon;
+    ${pinhole}
+  }
+#elif defined(RIVER)
+  if(uPiece!=1 && !(uPiece==10 && uWork==3)){
+    vec4 lens=uRiver;
     ${pinhole}
   }
 #endif
