@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector2, Vector4 } from 'three'
+import { gardenCamera, gardenOrbit } from '../src/worlds/garden-perspective.js'
 import { works } from '../src/paint.js'
 import { subjectFit, subjectFocus } from '../src/framing.js'
 import { atlas } from '../src/worlds/atlas.js'
@@ -33,10 +34,13 @@ for (const [detail, budget] of [[1, 174000], [1.62, 73000], [2.4, 37000]]) {
       assert.ok(points.some(([x,y,z]) => Math.hypot(x-site.x,z-site.z) < .5*site.h &&
         Math.abs(y-scene.height(x,z)) < 2.5), 'missing contact at ' + site.x)
     }
-    function section({ x, z, floor, h }, lo, hi) {
+    function section({ x, z, floor, h, turn }, lo, hi) {
       return points.filter(([a,b,c]) => b >= floor+lo*h && b <= floor+hi*h &&
         Math.abs(a-x) < .17*h && Math.abs(c-z) < .175*h)
-        .map(([a,b,c]) => [(a-x)/h, (b-floor)/h, (c-z)/h])
+        .map(([a,b,c]) => {
+          const ct = Math.cos(turn), st = Math.sin(turn)
+          return [((a-x)*ct-(c-z)*st)/h, (b-floor)/h, ((c-z)*ct+(a-x)*st)/h]
+        })
     }
     const spread = (ps, axis) => {
       const values = ps.map(p => p[axis])
@@ -67,15 +71,40 @@ for (const [detail, budget] of [[1, 174000], [1.62, 73000], [2.4, 37000]]) {
 
 test('garden turns open room for the foreground parasol and keep the reference crop', () => {
   const picture = { work, world, width: work.frame[2], height: work.frame[3] }
-  for (const yaw of [0, Math.PI/2, -Math.PI/2, Math.PI]) {
-    const view = new Vector4(Math.cos(yaw), Math.sin(yaw), Math.cos(world.pitch), Math.sin(world.pitch))
+  for (const yaw of [0, -Math.PI/4, Math.PI/4, Math.PI/2, -Math.PI/2, Math.PI]) {
+    const pitch = world.pitch+.24*gardenOrbit(Math.cos(yaw))
+    const view = new Vector4(Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch))
     const fit = subjectFit(1000,625,picture,view.w,1,view.x)
     const focus = subjectFocus(new Vector2(),1000,625,picture,fit,view,1)
-    const { x, z, floor, h } = lady
-    const sx = x * view.x + z * view.y - focus.x
-    const sy = (floor+h) * view.z - (z*view.x - x*view.y)*view.w - focus.y
+    const lens = gardenCamera(new Vector4(),view,1)
+    function project({x,z},y) {
+      const depth = z*view.x - x*view.y
+      const w = lens.z - lens.w*(y*view.w+depth*view.z)
+      assert.ok(w>0)
+      return [
+        (x*view.x+z*view.y-lens.x)/w - focus.x,
+        (y*view.z-depth*view.w-lens.y)/w - focus.y,
+      ]
+    }
+    const [sx,sy] = project(lady,lady.floor+lady.h)
     assert.ok(Math.abs(sx)*fit < 500 && Math.abs(sy)*fit < 312.5, String(yaw))
-    if (!yaw) assert.equal(fit, subjectFit(1000,625,picture))
+    // Follow equal measuring rods fixed at the feet of the closest and
+    // most distant adults. The scale order reverses behind the island.
+    const far = locations.find(p=>p.pose==='walk')
+    const projected = p => project(p,p.floor+43)[1]-project(p,p.floor)[1]
+    const ratio = projected(lady)/projected(far)
+    if (!yaw) {
+      assert.equal(fit, subjectFit(1000,625,picture))
+      assert.ok(ratio>5 && ratio<6)
+      for (const p of locations) {
+        const [a,b] = project(p,p.floor)
+        assert.ok(Math.abs(50+a/6.54-art.U(p.x,p.z,p.floor))<1e-6)
+        assert.ok(Math.abs(50-b/4.33-art.V(p.floor,p.z))<1e-6)
+      }
+    } else {
+      assert.ok(ratio>.65 && ratio<1.55, [yaw,ratio])
+      if (yaw===Math.PI) assert.ok(ratio<1)
+    }
   }
 })
 

@@ -12,6 +12,9 @@ attribute vec3 stroke;
 attribute vec3 fibre;
 uniform vec4 uView;
 uniform vec3 uMist;
+#ifdef GARDEN
+uniform vec4 uGarden;
+#endif
 #ifdef LAMP_COUNT
 uniform vec3 uLamps[LAMP_COUNT];
 #endif
@@ -85,7 +88,7 @@ void main(){
     float leaf=sin(.083*p.x+.127*p.z+.64*time)+.62*sin(.18*p.x-.095*p.z-.48*time);
     float pool=smoothstep(.95,1.58,leaf+.31*wind)*smoothstep(.24,.58,color.g);
     float stalk=smoothstep(.28,.72,abs(fibre.y));
-    p.xz+=vec2(1.18,.51)*wind*max(blade,.76*stalk);
+    p.xz+=vec2(.34,.15)*wind*max(blade,.76*stalk);
     tangent.x+=stalk*.18*wind;
     color*=1.+.064*blade*wind;
     color+=pool*vec3(.143,.098,.036);
@@ -200,6 +203,18 @@ void main(){
     p.yz=tilt*p.yz;
     tangent.yz=tilt*tangent.yz;
     p.y-=94.;
+  }
+#endif
+#ifdef GARDEN
+  // Divide once in camera space, before the gallery's common crop.
+  // The same pinhole projects every solid and its brush footprint.
+  // The sky remains an enclosing backdrop at optical infinity.
+  if(uPiece!=1){
+    float w=uGarden.z-uGarden.w*p.z;
+    if(w<.045){gl_Position=vec4(2.,2.,0.,1.);return;}
+    p.xy=(p.xy-uGarden.xy)/w;
+    tangent.xy+=p.xy*tangent.z*uGarden.w;
+    size/=w;
   }
 #endif
   float projection=length(tangent.xy);

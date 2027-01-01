@@ -5,15 +5,16 @@ const { sin, cos, ceil, max, min, abs, PI } = Math
 // A spherical sky turns with the island. Subdivide the patch visible in
 // the painting, keeping the rest of the vault at a coarser angular pitch.
 export function sky({ id, art, detail, mark, rand }) {
+  const { skyU: U = art.U, skyV: V = art.V } = art
   const night = id === 'river', garden = id === 'garden'
   // A wider rear crop keeps the parasol on screen. Extend the garden
   // vault beyond the new corners while keeping its angular sampling cost.
   const radius = garden ? 844 : 648
   // Even the narrow portrait crop needs samples between the large canopy marks.
-  const step = min(16.25, (garden ? 9.55 : 6.7) * detail)
-  // At the coarsest garden spacing the portrait crop is just twelve
-  // dabs wide. Interleave the rows to close vertical gaps at low pitch.
-  const stagger = garden && step === 16.25
+  const step = min(garden ? 15 : 16.25, (garden ? 9.55 : 6.7) * detail)
+  // Interleave the coarsest garden rows so the shifted portrait crop
+  // stays covered throughout the new range of viewing angles.
+  const stagger = garden && step === 15
   const rows = ceil(PI * radius / step)
   for (let row = 0; row < rows; row++) {
     const latitude = PI * ((row + 0.5) / rows - 0.5)
@@ -22,14 +23,14 @@ export function sky({ id, art, detail, mark, rand }) {
       const azimuth = tau * (col + (stagger && row%2 ? .5 : 0)) / cols
       const r = radius * cos(latitude)
       const x = r * sin(azimuth), z = -r * cos(azimuth)
-      const v = art.V(radius * sin(latitude), z)
+      const v = V(radius * sin(latitude), z)
       const n = z < 0 && abs(x) < 335 && v > -5 && v < 49 ? (night ? 5 : 4) : 1
       for (let j = 0; j < n; j++) {
         for (let k = 0; k < n; k++) {
           const a = azimuth + tau / cols * ((j + 0.3 + 0.4 * rand()) / n - 0.5)
           const b = latitude + PI / rows * ((k + 0.3 + 0.4 * rand()) / n - 0.5)
           const p = [radius * cos(b) * sin(a), radius * sin(b), -radius * cos(b) * cos(a)]
-          const u = art.U(p[0]), v = art.V(p[1], p[2])
+          const u = U(p[0]), v = V(p[1], p[2])
           const inside = u >= 0 && u < 100 && v >= 0 && v < 100 && p[2] < 0
           const region = inside && art.layer(u, v)
           let rgb, layer = 1

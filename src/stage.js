@@ -1,3 +1,4 @@
+import { gardenCamera, gardenOrbit } from './worlds/garden-perspective.js'
 import { Flow } from './motion/flow.js'
 import * as THREE from 'three'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
@@ -335,7 +336,9 @@ export class Stage {
     const defines = result.orbital ? { ORBITAL: 1 } : {}
     if (result.imported) defines.IMPORTED = 1
     else if (result.world) defines.WATERSIDE = 1
+    if (result.world?.id === 'garden') defines.GARDEN = 1
     const shared = {
+      ...(defines.GARDEN && { uGarden: uniform(new THREE.Vector4()) }),
       uTime: uniform(0),
       uZoom: uniform(1),
       uFit: uniform(1),
@@ -544,7 +547,8 @@ export class Stage {
 
     const u = set.shared
     if (set.orbital) {
-      const pitch = (set.world?.pitch ?? .448) + tilt
+      let pitch = (set.world?.pitch ?? .448) + tilt
+      if (u.uGarden) pitch = Math.min(1.08, pitch + .24*gardenOrbit(Math.cos(yaw)))
       u.uView.value.set(Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch))
     }
     u.uTime.value = time
@@ -553,6 +557,7 @@ export class Stage {
     const amount = immersion(zoom)
     u.uFit.value = subjectFit(this.viewWidth, this.viewHeight, set, view.w, zoom, view.x)
     subjectFocus(u.uFocus.value, this.viewWidth, this.viewHeight, set, u.uFit.value, view, amount)
+    if (u.uGarden) gardenCamera(u.uGarden.value, view, amount)
     u.uExtension.value = amount
     for (const mesh of set.extensions) mesh.visible = amount > .01
   }

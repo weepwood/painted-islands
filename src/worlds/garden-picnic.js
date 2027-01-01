@@ -8,7 +8,7 @@ function sit(model,site) {
   const { shape, oval, limb } = model
   const picnic = site.pose === 'picnic'
   const coat = site.color
-  const scale = site.h > 105 ? 1.21 : 1.6
+  const scale = model.extent > 105 ? 1.21 : 1.6
   const shoulder = picnic ? .454 : .655
   shape([[.002,.16,.158],[.106,.211,.183],[.22,.19,.187],
     [shoulder-.17,.131,.147,-.014],[shoulder-.06,.145,.185,-.024],

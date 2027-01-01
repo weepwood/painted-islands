@@ -133,10 +133,12 @@ test('depth stills use symmetric yaw and reachable pitch and zoom', () => {
 function checkObjects(scene) {
   const { work, world } = scene
   const art = atlas({ frame: work.frame, w: 500, h: 360 }, world, Math.random)
-  const { height, groundZ } = topography(world, art)
+  const { height, groundZ, groundPoint } = topography(world, art)
   for (const figure of art.figures) {
     const [, left, right] = figure.rows.at(-1)
-    const x = art.X((left + right) / 2), z = groundZ(x, figure.foot)
+    const u = (left + right) / 2
+    const { x, z } = work.id === 'garden' ? groundPoint(u, figure.foot)
+      : { x: art.X(u), z: groundZ(art.X(u), figure.foot) }
     assert.ok(inside(x, z) && height(x, z) > 0)
     assert.ok(abs(art.V(height(x, z), z) - figure.foot) < 0.02)
   }
@@ -152,13 +154,14 @@ function checkObjects(scene) {
   }
   if (work.id === 'garden') {
     for (const [u, foot] of grove) {
-      const x = art.X(u), z = groundZ(x, foot)
+      const {x,z} = groundPoint(u,foot)
       assert.ok(inside(x, z) && height(x, z) > 0)
     }
-    const x = art.X(24.5), z = groundZ(x, 34)
+    const {x,z} = groundPoint(24.5,34)
     ring(scene, 7, x, z, (r, y) => y > 8 && y < 40 && r < 9)
     ring(scene, 7, x, z, (r, y) => y > 120 && r > 48 && r < 95)
-    ring(scene, 8, art.X(86), groundZ(art.X(85.8), 88), (r, y) => r > 16 && r < 58 && y > 66 && y < 125)
+    const lady = groundPoint(85.25,87.45)
+    ring(scene, 8, lady.x, lady.z, (r,y) => r>2 && r<8 && y>lady.floor+6 && y<lady.floor+17)
   } else if (work.id === 'beacon') {
     ring(scene, 6, towerX, towerZ, (r, y) => r > 11 && r < 19 && y > 35 && y < 146)
     ring(scene, 10, towerX, towerZ, r => r > 6 && r < 10)
@@ -260,7 +263,10 @@ for (const work of works.slice(1)) {
       assert.ok(scene.count < (samples === 724 ? 600000 : samples === 540 ? 250000 : 150000), String(scene.count))
       const stats = measure(scene)
       assert.ok(stats.span > 400 && stats.parallax > 300)
-      assert.ok(stats.gaps[0] > 160 && stats.gaps[1] > (work.id === 'beacon' ? 65 : 225))
+      // At the garden's new scale the two parasols are about 80 world
+      // units apart. Their apparent heights are checked separately.
+      assert.ok(stats.gaps[0] > (work.id === 'garden' ? 72 : 160))
+      assert.ok(stats.gaps[1] > (work.id === 'beacon' ? 65 : 225))
       assert.ok(stats.layers[4][2] - stats.layers[4][0] > 340)
       forEach(scene, 4, (x, y, z) => {
         if (y !== 0) assert.fail('sloping water')

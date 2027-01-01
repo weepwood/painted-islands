@@ -9,24 +9,35 @@ const ink = [35, 39, 48], blue = [61, 68, 92], silk = [105, 94, 109]
 const linen = [221, 208, 179], ochre = [186, 139, 81], russet = [151, 68, 43]
 const hair = [66, 49, 44], skin = [183, 132, 96], shoe = [33, 32, 39]
 
-// Positions in the unframed painting. Foot rows fix the depth independently
-// of the last visible pixel (often the tip of a shoe or an occluding hem).
-// u, foot, top, costume, facing, pose, turn toward the viewer (radians)
+// One scale for the whole island. Convert bareheaded stature to each
+// costume's modelling unit at the crown, excluding hats and props.
+// Resting figures use the fraction of standing height left by the pose.
+const woman = 43, man = 45
+const units = {
+  walk: man/.973, dress: woman/.973,
+  gentleman: 46/.942, parasol: woman/.869,
+  angler: woman/.98, sunshade: woman/.83, child: woman*.465/.943,
+  sit: man*.56/.952, seatedDress: woman*.59/.952,
+  picnic: woman*.44/.736, recline: man*.352/.93,
+  sniff: 13.45, dog: 12, monkey: 6,
+}
+
+// u, foot row, costume, facing, pose, turn toward the viewer (radians)
 export const visitors = [
-  [34.1,32,23.5,blue,-1,'walk',.42], [40.7,31,22.5,ink,1,'walk',-.54],
-  [67.55,34,21,ochre,-1,'dress',.22], [72,40,30,ink,-1,'walk',-.8],
-  [21,39,29,blue,-1,'dress',-.66], [39.8,39.4,29.2,russet,1,'dress',.68],
-  [31,41,35,linen,-1,'sit',.23], [16.6,55,39,russet,-1,'dress',-.56],
-  [26.5,56,41,russet,1,'walk',.5], [31.25,53.8,36.3,russet,-1,'picnic',-.39],
-  [58.55,61.4,43.8,[76,54,59],-1,'dress',-.52], [68.05,61.8,44.2,[74,56,63],1,'dress',.72],
-  [59,40,33,linen,1,'sit',-.36],
-  [49.65,54.9,12.5,[166,133,128],-1,'sunshade',1.38],
-  [44.5,56.55,41.15,[223,214,199],-1,'child',1.49],
-  [9.2,59,32,[146,69,49],-1,'angler',-.36], [16.7,59.4,51.9,[125,77,48],1,'dog',.29],
-  [22.75,78.3,55.9,[47,52,66],-1,'sit',-.3], [34.05,80.2,56.3,[77,68,82],-1,'seatedDress',.36],
-  [43.25,84.65,68.55,[30,28,33],-1,'sniff',.48], [22,89.7,73.8,[135,64,47],-1,'recline',.10],
-  [67.6,93.6,84.4,[81,48,35],-1,'monkey',.20],
-  [78.95,79.65,12.55,[87,87,100],-1,'gentleman'], [85.45,87.45,9.85,blue,-1,'parasol'],
+  [34.1,32,blue,-1,'walk',.42], [40.7,31,ink,1,'walk',-.54],
+  [67.55,34,ochre,-1,'dress',.22], [72,40,ink,-1,'walk',-.8],
+  [21,39,blue,-1,'dress',-.66], [39.8,39.4,russet,1,'dress',.68],
+  [31,41,linen,-1,'sit',.23], [16.6,52,russet,-1,'dress',-.56],
+  [26.5,51.5,russet,1,'walk',.5], [31.25,53.8,russet,-1,'picnic',-.39],
+  [58.55,57,[76,54,59],-1,'dress',-.52], [68.05,59.6,[74,56,63],1,'dress',.72],
+  [59,40,linen,1,'sit',-.36],
+  [49.65,54.9,[166,133,128],-1,'sunshade',1.38],
+  [44.5,56.55,[223,214,199],-1,'child',1.49],
+  [8.95,58.15,[146,69,49],-1,'angler',-.36], [16.7,59.4,[125,77,48],1,'dog',.29],
+  [22.75,78.3,[47,52,66],-1,'sit',-.3], [34.05,80.8,[77,68,82],-1,'seatedDress',.36],
+  [43.25,83.75,[30,28,33],-1,'sniff',.48], [22,89.7,[135,64,47],-1,'recline',.10],
+  [67.6,93.6,[81,48,35],-1,'monkey',.20],
+  [78.75,79.65,[87,87,100],-1,'gentleman',-.29], [85.25,87.45,blue,-1,'parasol',-.32],
 ]
 const couple = [[74.3,98,82,[41,51,66],-1], [79.4,97,84,[68,78,91],-1,'dress']]
 
@@ -37,7 +48,13 @@ export function isAnimal(pose) {
 export function sites(scene) {
   const { id, art, groundZ, height } = scene
   if (id === 'beacon') return []
-  return (id === 'river' ? couple : visitors).map(([u, foot, top, color, facing, pose, turn = 0]) => {
+  if (id === 'garden') {
+    return visitors.map(([u,foot,color,facing,pose,turn=0]) => {
+      const base = scene.groundPoint(u,foot)
+      return { ...base, h: units[pose], color, facing, pose, turn }
+    })
+  }
+  return couple.map(([u, foot, top, color, facing, pose, turn = 0]) => {
     const x = art.X(u), z = groundZ(x, foot), floor = height(x, z)
     return { x, z, floor, h: art.Y(top, z) - floor, color, facing, pose, turn }
   })
@@ -54,9 +71,13 @@ function tailor(scene, site) {
   const sideLight = (u, y, w) => -facing * lx * (u*ct + w*st) + y + lz * (w*ct - u*st)
   const garden = scene.id === 'garden'
   const pet = isAnimal(site.pose)
-  const spacing = pet ? 1.79 : h > 270 ? 2.45 : h > 160 ? 2.13 : h > 95 ? 1.87 : 1.67
+  // Density follows the reference footprint. Only the sampling interval
+  // changes with distance, never the dimensions of a limb or a costume.
+  const scale = garden ? art.scale(z,floor) : 1
+  const extent = h*scale
+  const spacing = pet ? 1.65 : extent > 270 ? 2.45 : extent > 160 ? 2.13 : extent > 95 ? 1.87 : 1.67
   // Thin animal legs need smaller dabs even on the lowest tier.
-  const grain = spacing * (pet ? 1+.62*(detail-1) : detail)
+  const grain = spacing / scale * (pet ? 1+.62*(detail-1) : detail)
   const position = ([u, v, w]) => {
     if (garden && v < 0) v = 0
     const a = x - (u*ct + w*st) * h * facing, b = z + h * (w*ct - u*st)
@@ -71,14 +92,14 @@ function tailor(scene, site) {
     const dx = -facing * (a-x) / h, dz = (b-z) / h
     return [ct*dx-st*dz, (y-floor)/h, st*dx+ct*dz]
   }
-  const thread = (a, b, width, rgb) => scene.line(8, position(a), position(b), max(1, h * width), rgb)
+  const thread = (a, b, width, rgb) => scene.line(8, position(a), position(b), max(1/scale, h * width), rgb, 1/scale)
   function dot(p, rgb, dir, step, light) {
     const q = position(p)
     const d = [-facing*(ct*dir[0]+st*dir[2]), dir[1], ct*dir[2]-st*dir[0]]
     // Borrow broken colour from the matching fabric on the visible side.
     // Suppress sharp mismatches such as sunlight between two silhouettes.
     if (!pet && q[2] > z) {
-      const u = art.U(q[0]), v = art.V(q[1],q[2])
+      const u = art.U(q[0],q[2],q[1]), v = art.V(q[1],q[2])
       if (art.layer(u,v) === 8) {
         const sample = art.rgb(u,v)
         const difference = hypot(...sample.map((c,i) => c - rgb[i]))
@@ -158,7 +179,7 @@ function tailor(scene, site) {
       }
     }
   }
-  return { shape, oval, limb, thread, position, local, dot, grain, sideLight, h }
+  return { shape, oval, limb, thread, position, local, dot, grain, sideLight, h, extent }
 }
 
 // Simplified head for distant walkers and the Rhône couple.

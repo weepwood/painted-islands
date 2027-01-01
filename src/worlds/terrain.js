@@ -1,3 +1,4 @@
+import { pitch, lift } from './garden-perspective.js'
 import { lightSlope } from '../lighting.js'
 import { sites, isAnimal } from './figures.js'
 import { lawn, seine } from './garden-light.js'
@@ -11,7 +12,7 @@ const { abs, atan2, sin, cos, ceil, max, min, hypot } = Math
 // beam. Rise and vertical centre both depend on the sine of elevation.
 export const worlds = {
   garden: {
-    id: 'garden', pitch: 0.51, lift: -19,
+    id: 'garden', pitch, lift,
     // Envelope of the right-hand crown and opposite rock edge over yaw.
     span: 1090, rise: s => 810 + 550*s - 210*s*s, centre: s => 171 - 137*s*s,
     shore: [[-25, 74], [0, 61], [8, 57], [11, 48], [16, 39], [22, 34], [31, 31], [42, 27], [58, 23], [68, 17]],
@@ -48,18 +49,30 @@ export function radius(a) {
 
 export function topography(world, art) {
   const { id, pitch, shore } = world
-  const waterZ = v => (-art.Y(v, 0) * cos(pitch)) / sin(pitch)
+  const waterZ = art.waterZ ?? (v => (-art.Y(v, 0) * cos(pitch)) / sin(pitch))
   function height(x, z) {
-    const side = z - waterZ(coast(shore, art.U(x))) + 2.2 * sin(0.063 * x) + 1.8 * sin(0.15 * z)
+    const side = z - waterZ(coast(shore, art.U(x,z))) + 2.2 * sin(0.063 * x) + 1.8 * sin(0.15 * z)
     const far = (id === 'garden' ? -337 : id === 'beacon' ? -342 : -319) - z
       + 8 * sin(0.02 * x) + 4 * cos(0.061 * x)
     if (far > 0) return (id === 'garden' ? 17 : 9) * clamp01(far / 48) * (1 + 0.2 * sin(x * 0.06))
     if (side <= 0) return 0
+    if (id === 'garden') {
+      // The bank rises into the foreground, with a shoulder under the
+      // red parasol and a lower terrace on the left for the picnic.
+      const rise = clamp01((z-184)/157)
+      const ridge = clamp01((39-abs(x+5))/29)*clamp01((z-88)/190)*clamp01((348-z)/64)
+      const front = clamp01((z-300)/40)
+      const right = 13.6*clamp01((z-175)/180) + 1.88*clamp01((z-355)/13)
+      const hill = 5 + 28*rise + right*clamp01((x+15-14*front)/(37-10*front))
+        + 14*ridge
+      const grass = .64*sin(.028*x+.022*z) + .33*cos(.057*z) + .12*field(x,z)
+      const hollow = clamp01((x-7)/17)*clamp01((290-z)/70)*clamp01((z-100)/90)
+      const picnic = clamp01((-x-14-3*front)/10)*clamp01((z-238)/50)
+      return clamp01(side/65)*(max(2,hill-10*hollow+(19-hill)*picnic) + grass)
+    }
     const roll = sin(0.012 * x + z * 0.009) + 0.72 * cos(0.025 * z - x * 0.013)
-    const h = id === 'garden' ? 19 + 7 * roll + 6 * sin(x * 0.025) : 12 + 3 * roll
-    // The grass slopes down into the left foreground below the picnickers.
-    const terrace = id === 'garden' ? 1 - 0.86 * clamp01((-x - 75) / 105) * clamp01((z - 202) / 126) : 1
-    return terrace * clamp01(side / 112) * (h + 0.7 * field(x, z))
+    const h = 12 + 3 * roll
+    return clamp01(side / 112) * (h + 0.7 * field(x, z))
   }
   // Invert the reference projection on the actual uneven ground. Every
   // object's base uses the same function as the paint under its feet.
@@ -72,7 +85,19 @@ export function topography(world, art) {
     }
     return (lo + hi) / 2
   }
-  return { waterZ, groundZ, height }
+  function groundPoint(u,v) {
+    // Trace the ray through the painted foot, including the changing
+    // horizontal coordinate along the ray on a sloping river bank.
+    let lo = -335, hi = 410
+    for (let i=0; i<18; i++) {
+      const z = (lo+hi)/2, y = art.Y(v,z)
+      if (height(art.X(u,z,y),z)>y) lo=z
+      else hi=z
+    }
+    const z = (lo+hi)/2, x = art.X(u,z,art.Y(v,z))
+    return { x, z, floor: height(x,z) }
+  }
+  return { waterZ, groundZ, groundPoint, height }
 }
 
 // One boundary for the cliff and the underside, including the folds.
@@ -112,7 +137,7 @@ export function terrain(scene) {
   }
   function surface(x, z, step, outside) {
     const y = height(x, z)
-    const u = art.U(x), v = art.V(y, z)
+    const u = art.U(x,z,y), v = art.V(y, z)
     const water = y === 0
     let layer = water ? 4 : 3
     let rgb
@@ -145,13 +170,24 @@ export function terrain(scene) {
       : [cos(angle), 0.035 * noise, -sin(angle)]
     mark(layer, [x, y - max(0, outside) * 0.48, z], rgb, step, tangent)
   }
-  // Uniform world-space spacing preserves side views and steep pitches.
+  // Keep a continuous base grid for side views and steep pitches.
   // The annulus continues all the way around the island when zoomed in.
   for (const outer of [false, true]) {
-    const step = (outer ? 6.4 : garden ? 2.28 : 2.45) * detail
+    const step = (outer ? 6.4 : garden ? 3.35 : 2.45) * detail
     const limit = outer ? 830 : 424
     for (let a = -limit; a < limit; a += step) {
       for (let b = -limit; b < limit; b += step) {
+        // Subdivide only the visible foreground of the perspective lens.
+        // Keep the same fixed ground samples through the whole orbit.
+        if (garden && !outer && b>25 && b<396 && abs(a)*art.scale(b,0)<393) {
+          const n = Math.round(art.scale(b,0))
+          const gap = step/n
+          for (let i=0; i<n; i++) for (let j=0; j<n; j++) {
+            const x = a+gap*(i+.47*(rand()-.5)), z = b+gap*(j+.47*(rand()-.5))
+            surface(x,z,gap,0)
+          }
+          continue
+        }
         const x = a + step * (rand() - 0.5) * 0.47
         const z = b + step * (rand() - 0.5) * 0.47
         const distance = hypot(x, z)

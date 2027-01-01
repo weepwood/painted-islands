@@ -9,7 +9,7 @@ const { abs, ceil, sin, PI } = Math
 export function boat(scene, u, v, length, beam, skew, sail = 0) {
   const { art, waterZ, detail, mark, line, id } = scene
   const garden = id === 'garden'
-  const x = art.X(u), z = waterZ(v)
+  const z = waterZ(v), x = art.X(u,z)
   const step = (garden ? 1.32 : 1.85) * detail
   const n = ceil(length / step)
   const wood = garden ? [92, 68, 51] : [21, 32, 60]
@@ -31,7 +31,7 @@ export function boat(scene, u, v, length, beam, skew, sail = 0) {
         const p = [x + dx, h * y, centre + side * w * flare]
         const slope = skew - side * flare * 4 * t * beam / length
         const tangent = [1, 2.88 * height * h * t**3 / length, slope]
-        const uv = [art.U(p[0]), art.V(p[1], p[2])]
+        const uv = [art.U(p[0],p[2],p[1]), art.V(p[1], p[2])]
         const color = art.layer(...uv) === 9 ? mix(wood, art.rgb(...uv), side > 0 ? .84 : .26) : wood
         const light = side * (lz - slope * lx)
         const rail = tint(trim, 1.08 + .25 * light + .15 * sin(15*t))
@@ -74,7 +74,7 @@ export function boat(scene, u, v, length, beam, skew, sail = 0) {
     for (let b = -0.38 * length * (1 - t); b < 0.23 * length * (1 - t); b += step) {
       const billow = 4 * sin(PI * t) * (1 - (b / length) ** 2)
       const p = [x + b, y, z + 0.32 * b + billow]
-      const rgb = art.pigment(9, art.U(p[0]), art.V(y, p[2]))
+      const rgb = art.pigment(9, art.U(p[0],p[2],p[1]), art.V(y, p[2]))
       const canvas = mix(rgb, [234,220,184], .52)
       mark(9, p, tint(canvas, .98 + .16*sin(PI*t)), step, [0, 1, 0])
       mark(9, [p[0],y,p[2] - 1], tint(canvas, .81), step, [0, 1, 0])

@@ -1,8 +1,9 @@
+import { gardenAtlas } from './garden-perspective.js'
 import { contours } from './contours.js'
 
 const { sin, cos, max, min, floor } = Math
 
-// The frame is the orthographic projection of a reference camera. Use it
+// The frame is the projection of a reference camera. Use it
 // only at construction time. No view-dependent texture fetches or billboards.
 export function atlas(map, world, rand) {
   const { w, h, rgba, frame: [cx, cy], angles } = map
@@ -60,6 +61,7 @@ export function atlas(map, world, rand) {
   }
   return {
     X, Y, U, V, figures, pigment,
+    ...(id === 'garden' && { ...gardenAtlas(cx,cy), skyU: U, skyV: V }),
     layer: (u, v) => ids[index(u, v)],
     rgb: (u, v) => color(index(u, v)),
     angle: (u, v) => angles?.[index(u, v)] || 0,

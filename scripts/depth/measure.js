@@ -1,3 +1,4 @@
+import { gardenAtlas } from '../../src/worlds/garden-perspective.js'
 import { subjectFit } from '../../src/framing.js'
 
 // Fixed survey windows on the original painting (percent), with a layer
@@ -15,6 +16,7 @@ export function measure(scene) {
   const { work, pieces, count } = scene
   const [cx, cy] = work.frame
   const { pitch = 0, lift = 0 } = scene.world || {}
+  const art = work.id === 'garden' && gardenAtlas(cx,cy)
   const probes = windows[work.id].map(() => [])
   const body = []
   const layers = {}
@@ -36,6 +38,7 @@ export function measure(scene) {
         if (id !== layer) continue
         const inSite = work.id === 'starry'
           ? (x - a) ** 2 + (z - b) ** 2 <= r ** 2
+          : art ? Math.abs(art.U(x,z,y)-a)<=r && Math.abs(art.V(y,z)-b)<=r
           : Math.abs(50 * (1 + x / cx) - a) <= r &&
             Math.abs(50 * (1 - (y * Math.cos(pitch) - z * Math.sin(pitch) + lift) / cy) - b) <= r
         if (inSite) probes[j].push(z)

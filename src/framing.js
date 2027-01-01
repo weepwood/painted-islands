@@ -1,4 +1,6 @@
-// All framing distances are orthographic units. Zoom is applied by the root.
+import { gardenOrbit, gardenTurn } from './worlds/garden-perspective.js'
+
+// Framing distances are in the reference plane. Zoom is applied by the root.
 export const minZoom = 0.73
 export const maxZoom = 2.45
 
@@ -13,11 +15,8 @@ export function subjectFit(width, height, picture, elevation = 0, zoom = 1, yawC
   // Leave enough overscan for the 1.8% breathing motion.
   let cover = 1.03 * Math.max(width / picture.width, height / picture.height)
   if (picture.work?.id === 'garden') {
-    // The parasol swings up and out as the painter's foreground becomes
-    // the far side. Ease out of the reference crop on the oblique views.
-    const orbit = Math.min(1, (1 - yawCos) * 1.34)
-    const room = Math.max(width / 961, height / 635)
-    cover += (room - cover) * orbit * orbit * (3 - 2 * orbit)
+    const room = Math.max(width / 840, height / 545)
+    cover += (room - cover) * gardenOrbit(yawCos)
   }
   if (zoom >= 1) return cover
 
@@ -71,19 +70,13 @@ export function subjectFocus(out, width, height, picture, fit, view, amount) {
     const tilt = view.w - Math.sin(pitch)
     // Follow the centre of the island away from the reference view.
     // At full overview the entire mass is centred, including its underside.
-    x *= view.x
-    y = y * Math.max(0, view.x) - lift - 115 * tilt
     if (picture.work.id === 'garden') {
-      // Follow only the part of the canopy that would cross the crop.
-      // A quarter turn moves this landmark roughly half a frame vertically.
-      const sinYaw = view.y ?? 0
-      const across = 244 * view.x + 334 * sinYaw
-      const depth = 334 * view.x - 244 * sinYaw
-      const crown = 407 * Math.sqrt(1 - view.w ** 2) - depth * view.w
-      const margin = .43 * width / fit
-      const track = Math.min(1, (1 - view.x) * 12)
-      x += track * (Math.max(across - margin, Math.min(across + margin, x)) - x)
-      y += track * Math.max(0, crown - .425 * height / fit - y)
+      const front = 1-gardenTurn(view)
+      x *= front
+      y = (y-lift)*front
+    } else {
+      x *= view.x
+      y = y * Math.max(0, view.x) - lift - 115 * tilt
     }
     const centre = picture.world.centre(view.w)
     return out.set(x * amount, y * amount + centre * (1 - amount))

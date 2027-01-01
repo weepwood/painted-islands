@@ -7,9 +7,9 @@ const linen = [209,201,175], boot = [38,33,40], wood = [99,64,40]
 const between = (a,b,t) => a.map((v,i) => v + (b[i]-v)*t)
 
 // Hand and props refer to the same points, including across two local frames.
-const handle = [-.137,.649,.116], ferrule = [.059,1.022,.044]
+const handle = [-.137,.649,.116], ferrule = [.011,.984,.025]
 const redHandle = [-.083,.608,.138], redTip = [-.035,1.012,.006]
-const linked = [-.064,.276,-.087]
+const linked = [-.064,.282,-.087]
 export const leash = [-.151,.458,-.079]
 
 // The pole is the axis of the canopy. Two perpendicular unit vectors give
@@ -73,7 +73,7 @@ export function portrait(model, u, y, scale, style) {
   const tall = style === 'tall', child = style === 'child', lady = style === 'lady'
   const male = tall || style === 'straw'
   const face = child ? [198,144,111] : male ? [145,105,89] : skin
-  const fine = model.h > 300 ? .65 : .88
+  const fine = model.extent > 300 ? .65 : .88
   shape(rows([[-.05,0,0,-.024],[-.046,.014,.019,-.022],[-.036,.027,.026,-.011],
     [-.019,.037,.032,-.003],[0,.042,.035],[.017,.041,.034,.001],
     [.034,.039,.033,.003],[.049,.03,.027,.004],[.056,0,0]]),
@@ -90,7 +90,7 @@ export function portrait(model, u, y, scale, style) {
   for (const side of [-1,1]) {
     blob(.002,-.006,side*.033,.007,.011,.004,tint(face,.86))
     thread(head(-.039,.004,side*.013),head(-.033,.005,side*.022),.0035*scale,hair)
-    if (model.h > 150) {
+    if (model.extent > 150) {
       thread(head(-.042,-.021,0),head(-.039,-.022,side*.011),.0027*scale,plum)
       if (lady) blob(.001,-.019,side*.037,.004,.005,.004,linen)
     }
@@ -138,7 +138,7 @@ export function arm(model, shoulder, elbow, hand, sleeve, cuff, palm, r = .032) 
   limb(fold,wrist,.76*r,.46*r,cuff)
   limb(wrist,hand,.46*r,.41*r,palm)
   oval(hand,.54*r,.63*r,.43*r,palm,.82)
-  if (model.h > 150) {
+  if (model.extent > 150) {
     limb(between(elbow,hand,.79),wrist,.55*r,.54*r,mix(cuff,linen,.35))
     const thumb = between(wrist,hand,.58)
     thumb[1] += .37*r
@@ -207,7 +207,7 @@ function promenade(model) {
   portrait(model,-.064,.807,1.105,'lady')
   arm(model,[-.051,.694,-.065],[-.052,.548,-.09],leash,ink,[67,57,64],glove)
   arm(model,[-.051,.694,.065],[-.013,.551,.091],handle,[43,44,55],[88,68,69],glove,.033)
-  shade(model,handle,ferrule,.135,.086)
+  shade(model,handle,ferrule,.135,.058)
 }
 
 function gentleman(model, coat) {
@@ -270,7 +270,7 @@ function sunlight(model,site,partner) {
   if (child) limb([0,.716,0],[0,.819,0],.038,.041,skin)
   portrait(model,lean-.012,head,size,child ? 'child' : 'bonnet')
   if (fishing) {
-    const grip = [-.21,.6,.012], tip = [-.438,1.16,0]
+    const grip = [-.21,.6,.012], tip = [-.65,1.16,0]
     const front = between(grip,tip,.113)
     front[1] += .064*.113/.57
     arm(model,[-.041,.798,-.067],[-.157,.677,-.097],front,bodice,site.color,skin)

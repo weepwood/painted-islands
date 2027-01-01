@@ -35,11 +35,11 @@ export function meadow(scene, clear) {
     const z = near ? 361+rand()*41 : 335*rand()-37
     const base = height(x,z)
     if (base<2 || !clear(x,z) || field(x*.44,z*.48)<(near ? -.39 : .61)) continue
-    const u = art.U(x), v = art.V(base,z)
+    const u = art.U(x,z,base), v = art.V(base,z)
     const sun = v<62 || (u<33 && v<72)
     const hue = sun ? [140,147,63] : [46,77,60]
-    const scale = Math.sqrt(detail)
-    const high = (near ? 5.4 : 2.1)*(1+rand())
+    const scale = Math.sqrt(detail)/art.scale(z,base)
+    const high = (near ? 5.4 : 2.1)*(1+rand())/art.scale(z,base)
     const lean = rand()-.5
     for (let j=0; j<4; j++) {
       const a = j*2.4+x

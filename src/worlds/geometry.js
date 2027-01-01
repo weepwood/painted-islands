@@ -10,12 +10,12 @@ export function geometry(point, rand, detail, oil) {
     point(layer, p, tint(rgb, grain), tangent,
       step * length * (oil ? 3.55 : 2.65), step * (oil ? 2.1 : 2.45))
   }
-  function line(layer, a, b, width, rgb) {
+  function line(layer, a, b, width, rgb, spacing = 1) {
     const axis = b.map((v, i) => v - a[i])
-    const n = max(1, ceil(hypot(...axis) / (1.35 * detail)))
+    const n = max(1, ceil(hypot(...axis) / (1.35 * detail * spacing)))
     for (let i = 0; i <= n; i++) {
       const p = a.map((v, j) => v + axis[j] * i / n)
-      point(layer, p, rgb, axis, max(4 * detail, width), width * Math.sqrt(detail))
+      point(layer, p, rgb, axis, max(4 * detail * spacing, width), width * Math.sqrt(detail))
     }
   }
   function face(layer, base, u, v, step, paint) {

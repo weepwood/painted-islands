@@ -20,7 +20,7 @@ const ground = ([x,y,z]) => y-scene.height(x,z)
 // Keep the solid samples separate from thin props so a shaft can't
 // count as its own hand, or a fishing line as a foot on the bank.
 function sample(pose, detail) {
-  const site = people.find(p => p.pose === pose && (pose !== 'sit' || p.h > 40))
+  const site = people.find(p => p.pose === pose && (pose !== 'sit' || p.z > 300))
   const points = [], lines = []
   let seed = 17
   const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
@@ -46,10 +46,11 @@ test('bowed ribs share a plane perpendicular to the inclined shaft, with sag onl
   }
 })
 
-// Look for two different bodies occupying the same 2-unit cube. Each
+// Look for two different bodies occupying the same sub-brush cell. Each
 // pair uses its own world-space point set, including the sides in shadow.
 function overlaps(a,b) {
-  const cell = p => p.map(x => Math.floor(x/2)).join(',')
+  const width = 2/Math.max(art.scale(a.z,a.floor),art.scale(b.z,b.floor))
+  const cell = p => p.map(x => Math.floor(x/width)).join(',')
   const occupied = new Set(a.points.map(cell))
   return b.points.filter(p => occupied.has(cell(p)))
 }
@@ -65,14 +66,13 @@ for (const detail of [1,2.4]) {
     assert.ok(lady.points.some(p => length(p,grip)<.023*lady.h))
     const lead = monkey.lines.filter(l => l.b[1] > monkey.floor+monkey.h)
     assert.ok(lead.length>10 && lady.points.some(p => length(p,lead.at(-1).b)<.024*lady.h))
-    const local = lady.points.map(([x,y,z]) =>
-      [(x-lady.x)/lady.h,(y-lady.floor)/lady.h,(z-lady.z)/lady.h])
+    const local = profile(lady).map(({u,v,w})=>[u,v,w])
     const back = (lo,hi) => Math.max(...local.filter(([,y]) => y>lo && y<hi).map(([x]) => x))
     assert.ok(back(.43,.46)-back(.54,.56)>.10)
     assert.ok(local.some(([x,y,z]) => x<-.104 && y>.79 && y<.81 && Math.abs(z)<.011))
     // Between hat and canopy the only support should be the slender pole.
     assert.ok(!local.some(([x,y,z]) => x<0 && y>.899 && y<.928 && Math.abs(z)<.048))
-    assert.ok(ground(man.longest.a)<1 && man.points.some(p => length(p,man.longest.b)<8))
+    assert.ok(ground(man.longest.a)<1 && man.points.some(p => length(p,man.longest.b)<.026*man.h))
     for (const {points,z,h} of [lady,man]) {
       for (const side of [-1,1]) assert.ok(points.some(p => ground(p)<1 && (p[2]-z)*side>.02*h))
     }
@@ -160,12 +160,12 @@ for (const detail of [1,1.62,2.4]) {
     assert.ok(p.some(q => q.u>.48 && q.v>.89))
     assert.ok(!p.some(q => q.u>-.02 && q.u<.09 && q.v<.24), 'belly meets grass')
     assert.ok(profile(small).some(q => q.u<-.53 && q.v>.75))
-    const x = dark.points.map(q => art.U(q[0]))
+    const x = dark.points.map(q => art.U(q[0],q[2],q[1]))
     const y = dark.points.map(q => art.V(q[1],q[2]))
     assert.ok(Math.min(...x)>37 && Math.min(...x)<38 && Math.max(...x)<50)
     assert.ok(Math.min(...y)<67 && Math.max(...y)>86)
     // Trace the slack cord, excluding it from the four contact tests.
-    assert.ok(monkey.points.some(q => length(q,monkey.lines[0].a)<3))
+    assert.ok(monkey.points.some(q => length(q,monkey.lines[0].a)<.07*monkey.h))
     for (let i=1; i<monkey.lines.length; i++) {
       assert.deepEqual(monkey.lines[i-1].b,monkey.lines[i].a)
     }
@@ -178,38 +178,65 @@ for (const detail of [1,1.62,2.4]) {
     const man = people.find(p=>p.pose==='gentleman')
     const spans = []
     for (const plan of grove) {
-      const [u,row] = plan, x = art.X(u), z = scene.groundZ(x,row)
-      const floor = scene.height(x,z)
+      const [u,row] = plan
+      const {x,z,floor} = scene.groundPoint(u,row)
       const points = []
       const point = (layer,p) => { if (layer===7) points.push(p) }
       tree({ ...scene, ...geometry(point,rand,detail), point },plan)
       const axis = i => points.map(p => p[i])
       const span = i => Math.max(...axis(i))-Math.min(...axis(i))
       const height = Math.max(...axis(1))-floor
-      assert.ok(height>man.h*1.06 && height<man.h*1.49, u)
-      assert.ok(span(2)>span(0)*.68 && span(0)>man.h*.4)
+      assert.ok(height>man.h*4 && height<man.h*5.1, u)
+      assert.ok(span(2)>span(0)*.68 && span(0)>man.h*1.4)
       assert.ok(points.some(p=>ground(p)<2 && Math.hypot(p[0]-x,p[2]-z)<15))
-      const branches = points.filter(p=>Math.hypot(p[0]-x,p[2]-z)>22)
+      const branches = points.filter(p=>Math.hypot(p[0]-x,p[2]-z)>plan[5]*3.5)
       const low = Math.max(...branches.map(p=>art.V(p[1],p[2])))
       assert.ok(low<row-8 && low>row-39, [u,low])
       spans.push(height)
     }
-    assert.ok(spans[5]>spans[0]*1.2)
+    assert.ok(Math.max(...spans)/Math.min(...spans)<1.22)
   })
 }
 
-test('source-scale relationships survive depth inversion on the bank', () => {
+test('the hill sets depth independently of adult stature, pose and age', () => {
   const site = name => people.find(p=>p.pose===name)
   const woman = site('parasol'), man = site('gentleman'), girl = site('child')
-  const relative = girl.h/(woman.h*.883)
-  assert.ok(relative>.21 && relative<.24)
-  assert.ok(Math.abs(woman.h*.883-man.h)<12)
-  assert.ok(woman.z>man.z+70 && man.z>girl.z && girl.z>site('walk').z)
+  const crown = { walk: .973, dress: .973, parasol: .869, gentleman: .942,
+    sunshade: .83, angler: .98, child: .943, sit: .952, seatedDress: .952,
+    recline: .930, picnic: .736 }
+  const posture = { sit: .56, seatedDress: .59, recline: .352, picnic: .44 }
+  for (const {pose,h} of people) {
+    if (!crown[pose]) continue
+    const stature = h*crown[pose]/(posture[pose] || 1)
+    if (pose==='child') assert.ok(stature>19 && stature<23)
+    else assert.ok(stature>42 && stature<47, [pose,stature])
+  }
+  assert.ok(woman.z>man.z+.21*woman.h && man.z>girl.z && girl.z>site('walk').z)
   assert.ok(site('sniff').z>site('seatedDress').z)
   const [u,v,hull,,,sail] = flotilla[0]
-  assert.ok(hull/man.h>.09 && hull/man.h<.112 && sail/hull>1.2)
-  assert.ok(v>27 && v<29 && scene.height(art.X(u),scene.waterZ(v))===0)
-  assert.ok(Math.abs(art.V(sail,scene.waterZ(v))-18)<1)
+  const z = scene.waterZ(v)
+  const length = hull*art.scale(z,0)
+  assert.ok(length>30 && length<36 && sail/hull>1.2)
+  assert.ok(v>27 && v<29 && scene.height(art.X(u,z),z)===0)
+  assert.ok(Math.abs(art.V(sail,z)-18)<1)
+})
+
+test('default garden silhouettes stay near the measured c6094e3 crop', () => {
+  // Unoccluded brush centres, including hats and shoes. The two canopy
+  // cutoffs are in local coordinates just above the hats.
+  for (const [pose,u,top,bottom,hat=Infinity] of [
+    ['parasol',85.45,16.84,89.93,.89], ['gentleman',78.95,10.71,82.17],
+    ['sunshade',49.65,18.79,58.18,.85], ['child',44.5,41.41,58.28],
+    ['angler',9.2,31.46,59.99], ['sit',22.75,53.18,80.86],
+    ['seatedDress',34.05,56.64,85.77], ['recline',22,73.74,92.97],
+  ]) {
+    const { points, floor, h, x, z } = sample(pose,1)
+    const rows = points.filter(p => p[1] < floor+hat*h).map(p => art.V(p[1],p[2]))
+    const first = Math.min(...rows), last = Math.max(...rows)
+    assert.ok(Math.abs(art.U(x,z,floor)-u)<.5, pose)
+    assert.ok(Math.abs(first-top)<2.5 && Math.abs(last-bottom)<1.5, [pose,first,last])
+    assert.ok(Math.abs(last-first-(bottom-top))<2.3, pose)
+  }
 })
 
 test('the shadow crosses the meadow diagonally and cools towards the foreground', () => {
@@ -227,9 +254,9 @@ test('the black dog casts on the sloping lawn beside its paws in both tiers', ()
     const body = { id: 8, buffers: { origin: new Float32Array(pet.points.flat()) } }
     const ground = []
     for (const sign of [-1,1]) {
-      for (let dx=26; dx<=41; dx+=3) {
-        for (let dz=-6; dz<=6; dz+=3) {
-          const x = pet.x+dx*sign, z = pet.z+dz-11*sign
+      for (let dx=4; dx<=7; dx+=.5) {
+        for (let dz=-1; dz<=1; dz+=.5) {
+          const x = pet.x+dx*sign, z = pet.z+dz-1.9*sign
           ground.push(x,scene.height(x,z),z)
         }
       }
