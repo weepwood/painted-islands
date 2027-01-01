@@ -1,11 +1,12 @@
 import { gardenAtlas } from '../../src/worlds/garden-perspective.js'
+import { trees } from '../../src/starry/grove.js'
 import { subjectFit } from '../../src/framing.js'
 
 // Fixed survey windows on the original painting (percent), with a layer
 // filter so a passing branch does not change the selected building.
 // Starry Night has no image-space masks. Use its surveyed tree/house sites.
 const windows = {
-  starry: [[7, -166, 116, 29], [6, -28, -62, 21], [6, -154, -149, 22]],
+  starry: [[7, trees[0][0], trees[0][1], 20], [6, -28, -62, 21], [6, -154, -149, 22]],
   garden: [[8, 86, 60, 3], [8, 49, 38, 2], [9, 7.5, 22, 2]],
   beacon: [[6, 73, 39, 3], [6, 45, 29, 2], [2, 9, 39.5, 2]],
   river: [[8, 74, 91, 2], [9, 40, 75, 2], [6, 26, 45, 2]],

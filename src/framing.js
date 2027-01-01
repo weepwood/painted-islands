@@ -47,8 +47,8 @@ export function subjectFocus(out, width, height, picture, fit, view, amount) {
   switch (picture.work.id) {
     case 'starry':
       // Follow the church and cypress across the front and back views.
-      x = -Math.min(92, 0.4 * dx) * view.x
-      y = Math.min(36, 0.36 * dy) - 68 * Math.max(0, view.w - 0.434)
+      x = -Math.min(0.4 * dx, Math.max(0, width / fit / 2 - 66)) * view.x * (1 - gardenOrbit(view.x))
+      y = Math.min(dy, Math.min(36, 0.36 * dy) - 68 * Math.max(0, view.w - 0.434) * view.x)
       break
     case 'garden':
       // Hold the parasol in a tall crop. A wide crop needs both the top

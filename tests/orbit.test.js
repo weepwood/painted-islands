@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { Vector2, Vector4 } from 'three'
+import { subjectFit, subjectFocus } from '../src/framing.js'
+import { starryCamera } from '../src/starry/perspective.js'
 import { village, buildings } from '../src/starry/village.js'
 import { trees, grove } from '../src/starry/grove.js'
 import { terrain, illumination, rim, height, tau } from '../src/starry/terrain.js'
@@ -21,6 +24,17 @@ test('all house foundations and tree roots stay on the island', () => {
       }
   }
   for (const [x, z] of trees) assert.ok(margin(x, z) > 3)
+})
+
+test('foreground cypresses clear the village foundations, including rotated gables', () => {
+  for (const [x, z, , radius] of trees.slice(0, 4)) {
+    for (const [cx, cz, w, d, , , yaw] of village) {
+      const u = (x - cx) * cos(yaw) - (z - cz) * sin(yaw)
+      const v = (x - cx) * sin(yaw) + (z - cz) * cos(yaw)
+      const gap = hypot(Math.max(0, abs(u) - w / 2), Math.max(0, abs(v) - d / 2))
+      assert.ok(gap > radius, String([x, z, cx, cz, gap]))
+    }
+  }
 })
 
 function sampleScene(emit) {
@@ -98,6 +112,49 @@ test('cypress crown covers a complete cross-section above the village', () => {
     ring.every((n) => n >= 8),
     String(ring),
   )
+})
+
+test('Starry Night frames the tree and finial and reverses perspective behind the village', () => {
+  const [cx, cz] = village[0]
+  let tree, cross
+  const scene = sampleScene((id, x, y, z) => {
+    if (id === 7 && (!tree || y > tree[1])) tree = [x, y, z]
+    if (id === 6 && hypot(x - cx, z - cz) < 25 && (!cross || y > cross[1])) cross = [x, y, z]
+  })
+  buildings(scene)
+  grove(scene)
+  const picture = { work: { id: 'starry' }, width: 752, height: 614 }
+  function camera(degrees, tilt = 0, width = 1000, height = 625) {
+    const a = degrees * Math.PI / 180, pitch = .448 + tilt
+    const view = new Vector4(cos(a), sin(a), cos(pitch), sin(pitch))
+    const fit = subjectFit(width, height, picture, view.w, 1, view.x)
+    const focus = subjectFocus(new Vector2(), width, height, picture, fit, view, 1)
+    const lens = starryCamera(new Vector4(), view, 1, width / fit)
+    assert.deepEqual(starryCamera(new Vector4(), view, 0).toArray(), [0, 0, 1, 0])
+    return ([x, y, z]) => {
+      const depth = z * view.x - x * view.y
+      const w = lens.z - lens.w * (y * view.w + depth * view.z)
+      assert.ok(w > .045)
+      return [
+        .5 + fit / width * ((x * view.x + z * view.y - lens.x) / w - focus.x),
+        .5 - fit / height * ((y * view.z - depth * view.w - lens.y) / w - 94 - focus.y),
+      ]
+    }
+  }
+  const front = camera(0)
+  const [tx, ty] = front(tree), [sx, sy] = front(cross)
+  assert.ok(abs(tx - .19) < .02 && abs(ty - .09) < .02)
+  assert.ok(abs(sx - .57) < .02 && abs(sy - .60) < .02)
+  for (const project of [camera(0, 0, 390, 844), camera(0, .57), ...[-45, 45, 90, 180, 270].map(a => camera(a))])
+    assert.ok([...project(tree), ...project(cross)].every(n => n > 0 && n < 1))
+
+  // Equal vertical rods, independent of tree height or roof shape.
+  function ratio(project) {
+    const rod = ([x, z]) => project([x, height(x, z), z])[1] - project([x, height(x, z) + 43, z])[1]
+    return rod(trees[0]) / rod(village[19])
+  }
+  assert.ok(ratio(front) > 1.6 && ratio(front) < 2)
+  assert.ok(ratio(camera(180)) < .9)
 })
 
 test('continuous horizon and cliffs surround the raised ground and its underside', () => {

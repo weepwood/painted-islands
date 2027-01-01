@@ -5,10 +5,10 @@ const { sin, cos, ceil, sqrt, pow } = Math
 // x, z, height, radius, lateral sweep. The tallest tree has three
 // distinct secondary leaders, rooted close to the basilica's lower lane.
 export const trees = [
-  [-166, 116, 386, 24, -54],
-  [-184, 105, 198, 14, -24],
-  [-155, 128, 226, 14, 9],
-  [-211, 75, 166, 19, -9],
+  [-113, 182, 239, 16, 14],
+  [-127, 205, 159, 10, 12],
+  [-89, 182, 139, 11, 5],
+  [-108, 218, 112, 11, -3],
   [-72, 228, 107, 11, -12],
   [92, 35, 107, 10, 10],
   [154, 21, 96, 9, -1],
@@ -24,7 +24,10 @@ export const trees = [
 ]
 
 function cypress(scene, [x, z, h, r, lean], id) {
-  const { point, detail, rand, shade } = scene
+  const { point, rand, shade } = scene
+  // Keep the close needles fine enough for the painted view. The same
+  // samples travel all the way around the island.
+  const detail = scene.detail * (id < 4 ? .62 : 1)
   // Hold the foreground group together as one dark olive silhouette.
   const foliage = (rgb, light) => id < 4
     ? [rgb[0] * light * 0.94, rgb[1] * light * 0.73, rgb[2] * light * 0.61]

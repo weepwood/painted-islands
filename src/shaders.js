@@ -1,5 +1,15 @@
 import { towerX, towerZ } from './worlds/beacon.js'
 
+// The perspective divide and its derivative act on the centre, fibre
+// direction and footprint together. The sky stays at optical infinity.
+const pinhole = /* glsl */ `
+    float w=lens.z-lens.w*p.z;
+    if(w<.045){gl_Position=vec4(2.,2.,0.,1.);return;}
+    p.xy=(p.xy-lens.xy)/w;
+    tangent.xy+=p.xy*tangent.z*lens.w;
+    size/=w;
+`
+
 export const brushVertex = /* glsl */ `
 uniform float uTime, uFit, uZoom;
 uniform vec2 uFocus;
@@ -14,6 +24,8 @@ uniform vec4 uView;
 uniform vec3 uMist;
 #ifdef GARDEN
 uniform vec4 uGarden;
+#elif defined(STARRY)
+uniform vec4 uStarry;
 #endif
 #ifdef LAMP_COUNT
 uniform vec3 uLamps[LAMP_COUNT];
@@ -202,19 +214,17 @@ void main(){
   }else{
     p.yz=tilt*p.yz;
     tangent.yz=tilt*tangent.yz;
+#ifdef STARRY
+    vec4 lens=uStarry;
+    ${pinhole}
+#endif
     p.y-=94.;
   }
 #endif
 #ifdef GARDEN
-  // Divide once in camera space, before the gallery's common crop.
-  // The same pinhole projects every solid and its brush footprint.
-  // The sky remains an enclosing backdrop at optical infinity.
   if(uPiece!=1){
-    float w=uGarden.z-uGarden.w*p.z;
-    if(w<.045){gl_Position=vec4(2.,2.,0.,1.);return;}
-    p.xy=(p.xy-uGarden.xy)/w;
-    tangent.xy+=p.xy*tangent.z*uGarden.w;
-    size/=w;
+    vec4 lens=uGarden;
+    ${pinhole}
   }
 #endif
   float projection=length(tangent.xy);

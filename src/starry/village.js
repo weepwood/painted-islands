@@ -4,7 +4,7 @@ const { sin, cos, ceil, abs, max, min, exp } = Math
 // x, z, width, depth, wall height, roof rise, yaw. The last cluster lies
 // on the far bank of the ridge and becomes visible from the north.
 export const village = [
-  [-49, 83, 65, 34, 38, 20, -0.32],
+  [56, 104, 65, 34, 38, 20, -0.32],
   [-198, 111, 42, 30, 31, 16, -0.53],
   [-153, 172, 43, 29, 24, 17, 0.81],
   [-252, 49, 33, 29, 29, 13, 0.42],
@@ -14,7 +14,7 @@ export const village = [
   [28, 225, 43, 29, 22, 13, -0.38],
   [49, 167, 36, 28, 22, 12, 1.31],
   [110, 144, 37, 28, 32, 19, -0.75],
-  [65, 81, 41, 31, 27, 14, 0.24],
+  [-49, 83, 41, 31, 27, 14, 0.24],
   [127, 52, 48, 34, 36, 15, -0.38],
   [151, -45, 42, 34, 35, 21, -0.19],
   [200, -21, 40, 29, 23, 12, 1.08],
@@ -219,12 +219,13 @@ function cottage(scene, spec, id) {
   // around a common centreline. The ridge and finial remain visible in profile.
   const ox = -19,
     oz = 5,
-    top = 78
+    top = 78,
+    spire = 46
   for (let i = 0; i < 4; i++) wall(i, 9.2, 9.2, top, 0, ox, oz, true)
   // Each spire face takes light in world coordinates. Flare the lower
   // courses over the belfry so the stone cornice has a real underside.
-  for (let j = 0; j < 74; j++) {
-    const rad = 11.5 * (1 - j / 74) ** 1.2 + 0.44
+  for (let j = 0; j < spire; j++) {
+    const rad = 11.5 * (1 - j / spire) ** 1.2 + 0.44
     const flare = 1 + .21 * clamp01(1 - j / 6)
     for (let i = 0; i < ceil(rad * 7); i++) {
       const a = (tau * i) / ceil(rad * 7)
@@ -244,8 +245,8 @@ function cottage(scene, spec, id) {
       )
     }
   }
-  for (let i = 0; i < 10; i++) mark(ox, top + 74 + i, oz, [173, 158, 99], [0, 1, 0], 2.6, 1.7)
-  for (let i = -4; i <= 4; i++) mark(ox + i, top + 80, oz, [205, 177, 98], [1, 0, 0], 2.2, 1.62)
+  for (let i = 0; i < 10; i++) mark(ox, top + spire + i, oz, [173, 158, 99], [0, 1, 0], 2.6, 1.7)
+  for (let i = -4; i <= 4; i++) mark(ox + i, top + spire + 6, oz, [205, 177, 98], [1, 0, 0], 2.2, 1.62)
 }
 export function buildings(scene) {
   village.forEach((house, i) => cottage(scene, house, i))

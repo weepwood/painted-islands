@@ -1,4 +1,5 @@
 import { gardenCamera, gardenOrbit } from './worlds/garden-perspective.js'
+import { starryCamera } from './starry/perspective.js'
 import { Flow } from './motion/flow.js'
 import * as THREE from 'three'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
@@ -337,8 +338,10 @@ export class Stage {
     if (result.imported) defines.IMPORTED = 1
     else if (result.world) defines.WATERSIDE = 1
     if (result.world?.id === 'garden') defines.GARDEN = 1
+    if (work.id === 'starry' && result.orbital) defines.STARRY = 1
     const shared = {
       ...(defines.GARDEN && { uGarden: uniform(new THREE.Vector4()) }),
+      ...(defines.STARRY && { uStarry: uniform(new THREE.Vector4()) }),
       uTime: uniform(0),
       uZoom: uniform(1),
       uFit: uniform(1),
@@ -558,6 +561,7 @@ export class Stage {
     u.uFit.value = subjectFit(this.viewWidth, this.viewHeight, set, view.w, zoom, view.x)
     subjectFocus(u.uFocus.value, this.viewWidth, this.viewHeight, set, u.uFit.value, view, amount)
     if (u.uGarden) gardenCamera(u.uGarden.value, view, amount)
+    if (u.uStarry) starryCamera(u.uStarry.value, view, amount, this.viewWidth / u.uFit.value)
     u.uExtension.value = amount
     for (const mesh of set.extensions) mesh.visible = amount > .01
   }
